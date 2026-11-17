@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import { Alert, AppState, AppStateStatus } from 'react-native';
 import Purchases, { CustomerInfo } from 'react-native-purchases';
 import { SubscriptionConfig } from '../constants/subscriptions';
+import { syncProAssets } from '../services/proAssetService';
 
 export interface SubscriptionState {
   isPremium: boolean;
@@ -23,6 +24,7 @@ interface SubscriptionContextType extends SubscriptionState {
 const SubscriptionContext = createContext<SubscriptionContextType | undefined>(undefined);
 
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
+  const lastKnownPremium = useRef<boolean | null>(null);
   const [state, setState] = useState<SubscriptionState>({
     isPremium: false,
     loading: true,
@@ -42,12 +44,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     let expirationDate: string | null = null;
 
     if (entitlement) {
-      const expiration = entitlement.expirationDate as any;
-      expirationDate = expiration instanceof Date
-        ? expiration.toISOString()
-        : (typeof expiration === 'string'
-            ? expiration
-            : null);
+      expirationDate = entitlement.expirationDate || null;
 
       const productId = entitlement.productIdentifier || '';
       if (productId.toLowerCase().includes('lifetime')) {
@@ -56,10 +53,37 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
         planType = 'yearly';
       } else if (productId.toLowerCase().includes('monthly')) {
         planType = 'monthly';
+      } else if (!expirationDate) {
+        planType = 'lifetime';
       }
     }
 
-    
+    const previousPremium = lastKnownPremium.current;
+    lastKnownPremium.current = isPremium;
+    const shouldExplainManualRemoval = !isPremium && previousPremium !== false;
+
+    syncProAssets(isPremium)
+      .then(({ manualRemovalLabels, shortcutsDisabled }) => {
+        if (shouldExplainManualRemoval && manualRemovalLabels.length > 0) {
+          const labels = manualRemovalLabels.slice(0, 5).join(', ');
+          const additionalCount = manualRemovalLabels.length - 5;
+          const suffix = additionalCount > 0 ? ` and ${additionalCount} more` : '';
+          const instructions = shortcutsDisabled
+            ? 'The Pro shortcuts and widgets are disabled, but Android cannot remove pinned items for you.'
+            : 'This Android version cannot disable pinned shortcuts automatically.';
+          Alert.alert(
+            'Pro assets disabled',
+            `${instructions} Long-press and remove.`,
+          );
+        }
+      })
+      .catch(error => {
+        console.error('Failed to sync Pro assets:', error);
+        if (lastKnownPremium.current === isPremium) {
+          lastKnownPremium.current = previousPremium;
+        }
+      });
+
     setState(prev => ({
       ...prev,
       isPremium,

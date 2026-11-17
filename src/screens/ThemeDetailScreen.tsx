@@ -323,6 +323,7 @@ export default function ThemeDetailScreen({
         iconPngBase64,
         themeId: theme.id,
         labelColor: color,
+        isPro: theme.isPremium,
       });
 
       if (result.success) {
@@ -399,6 +400,7 @@ export default function ThemeDetailScreen({
               iconPngBase64,
               themeId: theme.id,
               showLabel: withName,
+              isPro: theme.isPremium,
               labelColor: withName
                 ? (color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : (color || getContrastColor(theme.background.value)))
                 : '#FFFFFF',
@@ -722,7 +724,7 @@ export default function ThemeDetailScreen({
               navigation.navigate('Premium');
               return;
             }
-            const result = await setWallpaper(selectedWallpaperUrl!, target);
+            const result = await setWallpaper(selectedWallpaperUrl!, target, theme.isPremium);
             if (result.success) {
               Alert.alert('Success', `Wallpaper applied to ${target} screen!`);
             } else {

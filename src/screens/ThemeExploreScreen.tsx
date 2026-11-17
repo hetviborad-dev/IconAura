@@ -299,7 +299,7 @@ export default function ThemeExploreScreen() {
       return;
     }
 
-    const result = await setWallpaper(wallpaperUrl, target);
+    const result = await setWallpaper(wallpaperUrl, target, theme.isPremium);
     if (result.success) {
       Alert.alert('Success', `Wallpaper applied to ${target} screen!`);
     } else {

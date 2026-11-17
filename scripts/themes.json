@@ -62,6 +62,18 @@
         "bgValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1793535942/iconaura/themes/dalmatian-print/bg-pattern.png",
         "color_tags": [],
         "theme_tags": []
+      },
+      {
+        "slug": "boho-bloom",
+        "name": "Boho Bloom",
+        "description": "A vintage-inspired floral paisley pattern with soft botanical details and rich bohemian colors.",
+        "category": "popular",
+        "iconType": "pattern",
+        "iconValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1794916237/iconaura/themes/boho-bloom/dotfcdoeg3tqzj53dbhe.png",
+        "bgType": "pattern",
+        "bgValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1794916241/iconaura/themes/boho-bloom/pdobottvtgrlfniygnjk.png",
+        "color_tags": [],
+        "theme_tags": []
       }
     ]
   },
@@ -296,6 +308,30 @@
         "iconValue": "#FFFFFF",
         "bgType": "pattern",
         "bgValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1793535942/iconaura/themes/dalmatian-print/bg-pattern.png",
+        "color_tags": [],
+        "theme_tags": []
+      },
+      {
+        "slug": "arctic-leopard",
+        "name": "Arctic Leopard",
+        "description": "",
+        "category": "animal-print",
+        "iconType": "pattern",
+        "iconValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1794916871/iconaura/themes/arctic-leopard/tgffwcjlke2vqh0ee4uu.jpg",
+        "bgType": "pattern",
+        "bgValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1794916872/iconaura/themes/arctic-leopard/mcgacm1njlfkciq4vnx5.png",
+        "color_tags": [],
+        "theme_tags": []
+      },
+      {
+        "slug": "pink-panther",
+        "name": "Pink Panther",
+        "description": "A glamorous leopard print featuring sparkling pink glitter and bold black spots for a fierce, playful aesthetic.",
+        "category": "animal-print",
+        "iconType": "pattern",
+        "iconValue": "https://res.cloudinary.com/q1mpw8j0/image/upload/v1794917636/iconaura/themes/pink-panther/wmduamngshxgzgsnzk3e.png",
+        "bgType": "color",
+        "bgValue": "#000000",
         "color_tags": [],
         "theme_tags": []
       }

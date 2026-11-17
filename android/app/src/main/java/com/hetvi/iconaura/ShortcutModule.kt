@@ -29,6 +29,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
+import org.json.JSONObject
 
 
 class ShortcutModule(private val reactContext: ReactApplicationContext) :
@@ -40,6 +41,11 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
   companion object {
     private const val TAG = "IconAura.Shortcut"
     private const val ACTION_SHORTCUT_ADDED = "com.hetvi.iconaura.SHORTCUT_ADDED"
+    private const val PRO_PREFS = "IconAuraProPrefs"
+    private const val KEY_PENDING_SHORTCUTS = "pending_pro_shortcuts"
+    private const val KEY_PRO_SHORTCUT_IDS = "pro_shortcut_ids"
+    private const val KEY_PRO_SHORTCUT_LABELS = "pro_shortcut_labels"
+    private const val KEY_DISABLED_PRO_SHORTCUT_IDS = "disabled_pro_shortcut_ids"
   }
 
   init {
@@ -48,6 +54,25 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
         if (intent?.action == ACTION_SHORTCUT_ADDED) {
           val shortcutId = intent.getStringExtra("shortcutId")
           Log.i(TAG, "Shortcut successfully pinned: $shortcutId")
+
+          if (shortcutId != null) {
+            val prefs = this@ShortcutModule.context.getSharedPreferences(PRO_PREFS, Context.MODE_PRIVATE)
+            val pending = JSONObject(prefs.getString(KEY_PENDING_SHORTCUTS, "{}") ?: "{}")
+            val metadata = pending.optJSONObject(shortcutId)
+            if (metadata?.optBoolean("isPro", false) == true) {
+              val ids = (prefs.getStringSet(KEY_PRO_SHORTCUT_IDS, emptySet()) ?: emptySet()).toMutableSet()
+              ids.add(shortcutId)
+              val labels = JSONObject(prefs.getString(KEY_PRO_SHORTCUT_LABELS, "{}") ?: "{}")
+              val label = metadata.optString("label")
+              labels.put(shortcutId, label.ifBlank { metadata.optString("appPackageName", "Pro shortcut") })
+              prefs.edit()
+                .putStringSet(KEY_PRO_SHORTCUT_IDS, ids)
+                .putString(KEY_PRO_SHORTCUT_LABELS, labels.toString())
+                .apply()
+            }
+            pending.remove(shortcutId)
+            prefs.edit().putString(KEY_PENDING_SHORTCUTS, pending.toString()).apply()
+          }
 
           if (shortcutId != null && reactContext.hasActiveCatalystInstance()) {
             val params = Arguments.createMap()
@@ -72,6 +97,85 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun getName(): String = "HomeShortcut"
+
+  @ReactMethod
+  fun setProAccess(isPremium: Boolean, promise: Promise) {
+    try {
+      val prefs = context.getSharedPreferences(PRO_PREFS, Context.MODE_PRIVATE)
+      prefs.edit().putBoolean("pro_access_active", isPremium).apply()
+
+      val widgetManager = AppWidgetManager.getInstance(context)
+      val widgetIds = widgetManager.getAppWidgetIds(
+        ComponentName(context, SquareIconWidgetProvider::class.java)
+      )
+      val widgetConfigManager = WidgetConfigManager(context)
+      val proWidgetLabels = mutableListOf<String>()
+      for (widgetId in widgetIds) {
+        val widgetConfig = widgetConfigManager.getConfig(widgetId)
+        if (widgetConfig?.isPro == true) {
+          proWidgetLabels.add(widgetConfig.label.ifBlank { widgetConfig.packageName })
+        }
+      }
+
+      SquareIconWidgetProvider.refreshAll(context)
+
+      val proIds = prefs.getStringSet(KEY_PRO_SHORTCUT_IDS, emptySet()) ?: emptySet()
+      val labelMap = JSONObject(prefs.getString(KEY_PRO_SHORTCUT_LABELS, "{}") ?: "{}")
+      val shortcutManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+        context.getSystemService(ShortcutManager::class.java)
+      } else {
+        null
+      }
+      val pinnedIds = shortcutManager?.pinnedShortcuts?.map { it.id }?.toSet() ?: emptySet()
+      val disabledIds = (prefs.getStringSet(KEY_DISABLED_PRO_SHORTCUT_IDS, emptySet()) ?: emptySet())
+        .toMutableSet()
+      val manualLabels = mutableListOf<String>()
+
+      if (isPremium) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+          val idsToEnable = disabledIds.filter { it in pinnedIds }
+          if (idsToEnable.isNotEmpty()) {
+            shortcutManager?.enableShortcuts(idsToEnable)
+          }
+        }
+        prefs.edit().remove(KEY_DISABLED_PRO_SHORTCUT_IDS).apply()
+      } else {
+        val pinnedProIds = proIds.filter { it in pinnedIds }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+          if (pinnedProIds.isNotEmpty()) {
+            shortcutManager?.disableShortcuts(
+              pinnedProIds,
+              "IconAura Pro is inactive. Renew Pro to re-enable this shortcut."
+            )
+            disabledIds.addAll(pinnedProIds)
+            prefs.edit().putStringSet(KEY_DISABLED_PRO_SHORTCUT_IDS, disabledIds).apply()
+          }
+        }
+        pinnedProIds.forEach { id ->
+          manualLabels.add(labelMap.optString(id).ifBlank { "Pro shortcut" })
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+          proIds.forEach { id ->
+            manualLabels.add(labelMap.optString(id).ifBlank { "Pro shortcut" })
+          }
+        }
+        manualLabels.addAll(proWidgetLabels)
+      }
+
+      val result = Arguments.createMap()
+      val labels = Arguments.createArray()
+      manualLabels.distinct().forEach { labels.pushString(it) }
+      result.putArray("manualRemovalLabels", labels)
+      result.putBoolean(
+        "shortcutsDisabled",
+        isPremium || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 && shortcutManager != null)
+      )
+      promise.resolve(result)
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to update Pro asset access", e)
+      promise.reject("PRO_ASSET_SYNC_ERROR", e.message, e)
+    }
+  }
 
   @ReactMethod
   fun renderIconToPng(config: ReadableMap, promise: Promise) {
@@ -220,6 +324,7 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
       val iconPngBase64 = config.getString("iconPngBase64")
         ?: throw IllegalArgumentException("Rendered icon image is required")
       val themeId = config.getString("themeId") ?: "unknown"
+      val isPro = config.hasKey("isPro") && config.getBoolean("isPro")
 
       Log.i(TAG, "Creating shortcut: id=$shortcutId, app=$appPackageName, label=$label, theme=$themeId, colors=($iconColor, $backgroundColor)")
 
@@ -251,6 +356,17 @@ val successCallback = PendingIntent.getBroadcast(
   PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 )
 
+      val prefs = context.getSharedPreferences(PRO_PREFS, Context.MODE_PRIVATE)
+      val pending = JSONObject(prefs.getString(KEY_PENDING_SHORTCUTS, "{}") ?: "{}")
+      pending.put(
+        shortcutId,
+        JSONObject()
+          .put("isPro", isPro)
+          .put("label", rawLabel)
+          .put("appPackageName", appPackageName)
+      )
+      prefs.edit().putString(KEY_PENDING_SHORTCUTS, pending.toString()).apply()
+
       val success = ShortcutManagerCompat.requestPinShortcut(context, shortcutInfo, successCallback.intentSender)
 
       if (success) {
@@ -263,6 +379,8 @@ val successCallback = PendingIntent.getBroadcast(
         result.putString("message", "Shortcut creation initiated. User confirmation required.")
         promise.resolve(result)
       } else {
+        pending.remove(shortcutId)
+        prefs.edit().putString(KEY_PENDING_SHORTCUTS, pending.toString()).apply()
         Log.w(TAG, "Launcher does not support pinning: $shortcutId")
         val result = WritableNativeMap()
         result.putString("shortcutId", shortcutId)
@@ -289,8 +407,9 @@ val successCallback = PendingIntent.getBroadcast(
 
       val showLabel = config.getBoolean("showLabel")
       val labelColor = config.getString("labelColor") ?: "#FFFFFF"
+      val isPro = config.hasKey("isPro") && config.getBoolean("isPro")
 
-      val widgetConfig = WidgetConfig(appPackageName, iconPngBase64, label, showLabel, labelColor)
+      val widgetConfig = WidgetConfig(appPackageName, iconPngBase64, label, showLabel, labelColor, isPro)
       val configManager = WidgetConfigManager(context)
       configManager.savePendingConfig(widgetConfig)
 

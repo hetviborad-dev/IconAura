@@ -131,7 +131,7 @@ export default function WallpaperScreen() {
       navigation.navigate('Premium');
       return;
     }
-    const result = await setWallpaper(selectedWallpaper!.url, target);
+    const result = await setWallpaper(selectedWallpaper!.url, target, selectedWallpaper!.theme.isPremium);
     if (result.success) {
       Alert.alert('Success', `Wallpaper applied to ${target} screen!`);
     } else {

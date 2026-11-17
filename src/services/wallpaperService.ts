@@ -4,17 +4,21 @@ const { WallpaperModule } = NativeModules;
 
 export type WallpaperTarget = 'home' | 'lock' | 'both';
 
-export async function setWallpaper(url: string, target: WallpaperTarget): Promise<{ success: boolean; error?: string }> {
+export async function setWallpaper(
+  url: string,
+  target: WallpaperTarget,
+  isPro = false,
+): Promise<{ success: boolean; error?: string }> {
   try {
     if (!WallpaperModule) {
       throw new Error('WallpaperModule is not available');
     }
 
     if (target === 'both') {
-      await WallpaperModule.setWallpaper(url, 'home');
-      await WallpaperModule.setWallpaper(url, 'lock');
+      await WallpaperModule.setWallpaper(url, 'home', isPro);
+      await WallpaperModule.setWallpaper(url, 'lock', isPro);
     } else {
-      await WallpaperModule.setWallpaper(url, target);
+      await WallpaperModule.setWallpaper(url, target, isPro);
     }
 
     return { success: true };

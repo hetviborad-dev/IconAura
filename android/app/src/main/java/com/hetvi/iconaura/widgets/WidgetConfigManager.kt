@@ -10,7 +10,8 @@ data class WidgetConfig(
     val iconBase64: String,
     val label: String,
     val showLabel: Boolean,
-    val labelColor: String
+    val labelColor: String,
+    val isPro: Boolean = false
 )
 
 class WidgetConfigManager(context: Context) {

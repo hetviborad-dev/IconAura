@@ -18,6 +18,7 @@ export interface ShortcutConfig {
   themeId?: string;
   labelColor?: string;
   showLabel?: boolean;
+  isPro?: boolean;
 }
 
 export interface HomeShortcutModule {
