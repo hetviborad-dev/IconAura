@@ -40,6 +40,7 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
 
   companion object {
     private const val TAG = "IconAura.Shortcut"
+    private const val SAMSUNG_LAUNCHER = "com.sec.android.app.launcher"
     private const val ACTION_SHORTCUT_ADDED = "com.hetvi.iconaura.SHORTCUT_ADDED"
     private const val PRO_PREFS = "IconAuraProPrefs"
     private const val KEY_PENDING_SHORTCUTS = "pending_pro_shortcuts"
@@ -285,6 +286,15 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun usesTransparentShortcutBadge(promise: Promise) {
+    promise.resolve(usesTransparentShortcutBadge(getDefaultLauncherPackage()))
+  }
+
+  private fun usesTransparentShortcutBadge(launcherPackage: String?): Boolean {
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && launcherPackage == SAMSUNG_LAUNCHER
+  }
+
+  @ReactMethod
   fun createShortcut(config: ReadableMap, promise: Promise) {
     try {
       
@@ -333,14 +343,19 @@ class ShortcutModule(private val reactContext: ReactApplicationContext) :
         ?: throw IllegalStateException("Target app ($appPackageName) is not installed or does not have a launch activity")
 
       
-      val iconCompat = createIconFromBase64(iconPngBase64, label)
-
-      
+      val launcherPackage = getDefaultLauncherPackage()
+      val iconCompat = createIconFromBase64(iconPngBase64, label, launcherPackage)
       val shortcutInfo = ShortcutInfoCompat.Builder(context, shortcutId)
         .setShortLabel(displayLabel)
         .setLongLabel(displayLabel)
         .setIcon(iconCompat)
         .setIntent(launchIntent)
+        .apply {
+          if (usesTransparentShortcutBadge(launcherPackage)) {
+            // Samsung uses the associated activity's icon as the badge.
+            setActivity(ComponentName(context, ShortcutBadgeActivity::class.java))
+          }
+        }
         .build()
 
       
@@ -527,27 +542,25 @@ val successCallback = PendingIntent.getBroadcast(
   }
 
   
-  private fun createIconFromBase64(iconPngBase64: String, appName: String): IconCompat {
+  private fun createIconFromBase64(
+    iconPngBase64: String,
+    appName: String,
+    launcherPackage: String?
+  ): IconCompat {
     val decodedBytes = android.util.Base64.decode(iconPngBase64, android.util.Base64.DEFAULT)
     val bitmap = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
       ?: throw IllegalStateException("Could not decode captured SVG icon for $appName")
 
     Log.i(TAG, "Captured SVG icon created: ${bitmap.width}x${bitmap.height}px for $appName")
 
-    // Baseline behavior (preserved for Samsung and any non-Google launcher): create a
-    // legacy bitmap icon so the launcher displays the captured PNG exactly as before.
-    // Samsung's launcher path is intentionally untouched to avoid regressions.
-    //
-    // Google Pixel Launcher applies an adaptive-icon safe-zone scale to legacy bitmap
-    // icons, which shrinks the artwork and adds visible padding. For the Google
-    // launcher we publish the bitmap as an adaptive bitmap instead, so it is treated
-    // as a full 108dp adaptive icon and masked/clipped without the extra safe-zone
-    // downscale.
-    return if (shouldUseAdaptiveBitmapIcon()) {
-      // Pixel treats a whole 100% edge-to-edge adaptive bitmap as too tight.
-      // Add a modest adaptive safe-zone margin around the *same* captured artwork
-      // before publishing it as an adaptive bitmap. This keeps the visual size
-      // between the original Samsung legacy rendering and an edge-to-edge crop.
+    val useAdaptiveBitmap = launcherPackage in setOf(
+      "com.google.android.apps.nexuslauncher",
+      "com.google.android.googlequicksearchbox",
+      "com.android.launcher3",
+      "com.android.launcher",
+    )
+    return if (useAdaptiveBitmap) {
+      // Add a safe-zone margin to keep the artwork close to its legacy size on Pixel Launcher.
       val adaptiveBitmap = createPaddedAdaptiveBitmap(bitmap, 0.15f)
       Log.i(TAG, "Using padded createWithAdaptiveBitmap for Google/Pixel launcher compatibility")
       IconCompat.createWithAdaptiveBitmap(adaptiveBitmap)
@@ -557,15 +570,7 @@ val successCallback = PendingIntent.getBroadcast(
     }
   }
 
-  /**
-   * Best-effort detection of the user's default home/launcher application.
-   *
-   * We key off the launcher package name rather than the device manufacturer, but
-   * we only switch behavior for launchers known to apply adaptive-icon safe-zone
-   * scaling to legacy shortcut bitmaps (Google Pixel Launcher / AOSP launcher3).
-   * Every other launcher keeps the original legacy bitmap path.
-   */
-  private fun shouldUseAdaptiveBitmapIcon(): Boolean {
+  private fun getDefaultLauncherPackage(): String? {
     return try {
       val homeIntent = Intent(Intent.ACTION_MAIN).apply {
         addCategory(Intent.CATEGORY_HOME)
@@ -578,16 +583,10 @@ val successCallback = PendingIntent.getBroadcast(
       }
       val launcherPackage = resolveInfo?.activityInfo?.packageName
       Log.i(TAG, "Default launcher package: $launcherPackage")
-
-      launcherPackage in setOf(
-        "com.google.android.apps.nexuslauncher",       // Pixel Launcher
-        "com.google.android.googlequicksearchbox",     // Google app launcher surface
-        "com.android.launcher3",                      // AOSP Launcher3 (Pixel emulators/other Google builds)
-        "com.android.launcher",                        // Legacy AOSP launcher
-      )
+      launcherPackage
     } catch (e: Exception) {
-      Log.w(TAG, "Could not resolve default launcher, falling back to legacy bitmap icon", e)
-      false
+      Log.w(TAG, "Could not resolve default launcher", e)
+      null
     }
   }
 

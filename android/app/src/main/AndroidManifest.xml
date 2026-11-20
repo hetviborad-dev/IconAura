@@ -54,5 +54,12 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <activity
+      android:name=".ShortcutBadgeActivity"
+      android:exported="true"
+      android:icon="@drawable/transparent_shortcut_badge"
+      android:roundIcon="@drawable/transparent_shortcut_badge"
+      android:logo="@drawable/transparent_shortcut_badge"
+      android:theme="@android:style/Theme.NoDisplay" />
   </application>
 </manifest>

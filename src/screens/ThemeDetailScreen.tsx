@@ -43,6 +43,7 @@ import {
   createSquareWidget,
   generateShortcutId,
   onShortcutPinned,
+  usesTransparentShortcutBadge,
 } from '../services/shortcutCreation';
 import { fetchAllInstalledApps } from '../services/appDetection';
 import { getContrastColor } from '../utils/helpers';
@@ -113,6 +114,7 @@ export default function ThemeDetailScreen({
   const [allInstalledApps, setAllInstalledApps] = useState<any[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isShapePickerVisible, setIsShapePickerVisible] = useState(false);
+  const [showRoundShortcutBadge, setShowRoundShortcutBadge] = useState(true);
   const [selectedShape, setSelectedShape] = useState<'round' | 'square' | undefined>(undefined);
   const [isNamePickerVisible, setIsNamePickerVisible] = useState(false);
   const [isApplyingIcons, setIsApplyingIcons] = useState(false);
@@ -353,6 +355,8 @@ export default function ThemeDetailScreen({
       );
       return;
     }
+    const hasTransparentBadge = await usesTransparentShortcutBadge().catch(() => false);
+    setShowRoundShortcutBadge(!hasTransparentBadge);
     setIsShapePickerVisible(true);
   };
 
@@ -778,14 +782,22 @@ export default function ThemeDetailScreen({
                   <View style={styles.roundShapePreview}>
                     <WhatsAppIcon width={'65%'} height="65%" />
                   </View>
-                  <View style={styles.previewBadge}>
-                    <LogoIcon width="15" height="15" />
-                  </View>
+                  {showRoundShortcutBadge && (
+                    <View style={styles.previewBadge}>
+                      <LogoIcon width="15" height="15" />
+                    </View>
+                  )}
                 </View>
                 <View style={styles.infoContainer}>
                   <View style={styles.infoRow}>
-                    <Ionicons name="alert-circle" size={14} color="#FFC107" />
-                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>Watermarked (due to Google specs)</FontText>
+                    <Ionicons
+                      name={showRoundShortcutBadge ? 'alert-circle' : 'checkmark-circle'}
+                      size={14}
+                      color={showRoundShortcutBadge ? '#FFC107' : Colors.success}
+                    />
+                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>
+                      {showRoundShortcutBadge ? 'Badge depends on the launcher' : 'No Watermark'}
+                    </FontText>
                   </View>
                   <View style={styles.infoRow}>
                     <Ionicons name="checkmark-circle" size={14} color={Colors.success} />

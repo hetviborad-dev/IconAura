@@ -23,6 +23,10 @@ export async function createShortcut(config: ShortcutConfig): Promise<ShortcutRe
   }
 }
 
+export async function usesTransparentShortcutBadge(): Promise<boolean> {
+  return HomeShortcut.usesTransparentShortcutBadge();
+}
+
 export async function createSquareWidget(config: ShortcutConfig): Promise<ShortcutResult> {
   try {
     const result = await HomeShortcut.createSquareWidget(config);
