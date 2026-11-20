@@ -16,6 +16,7 @@ export async function fetchCategories(): Promise<{ id: string; name: string }[]>
   const { data, error } = await supabase
     .from('categories')
     .select('id, name, slug, order_index')
+    .eq('is_public', true)
     .order('order_index', { ascending: true });
 
   if (error) {
@@ -37,6 +38,7 @@ async function getCategoryId(slug: string) {
     .from('categories')
     .select('id')
     .eq('slug', slug)
+    .eq('is_public', true)
     .single();
 
   if (error) return null;
@@ -88,6 +90,7 @@ export async function fetchHomeThemes(filters?: {
   const { data: categories, error: catError } = await supabase
     .from('categories')
     .select('id, name, slug, order_index')
+    .eq('is_public', true)
     .order('order_index', { ascending: true });
 
   if (catError) {
@@ -103,8 +106,9 @@ export async function fetchHomeThemes(filters?: {
   
   let query = supabase
     .from('themes')
-    .select('*, categories(slug)')
-    .eq('is_public', true);
+    .select('*, categories!inner(slug)')
+    .eq('is_public', true)
+    .eq('categories.is_public', true);
 
   if (filters?.colors && filters.colors.length > 0) {
     query = query.overlaps('color_tags', filters.colors);
@@ -163,8 +167,9 @@ export async function fetchTheme(themeId: ThemeId): Promise<ThemeDefinition> {
   
   const { data, error } = await supabase
     .from('themes')
-    .select('*, categories(name)')
+    .select('*, categories!inner(name)')
     .eq(searchColumn, themeId)
+    .eq('categories.is_public', true)
     .single();
 
   if (error || !data) {
@@ -212,8 +217,9 @@ export async function fetchPublicThemes(
 
   let query = supabase
     .from('themes')
-    .select('*, categories(name)')
-    .eq('is_public', true);
+    .select('*, categories!inner(name)')
+    .eq('is_public', true)
+    .eq('categories.is_public', true);
 
   if (filters?.colors && filters.colors.length > 0) {
     query = query.overlaps('color_tags', filters.colors);
@@ -268,12 +274,14 @@ export async function fetchThemesByCategory(category: string): Promise<ThemeDefi
   
   const categoryRow = await getCategoryId(category);
   const categoryId = categoryRow?.id;
+  if (!categoryId) return [];
 
   const { data, error } = await supabase
     .from('themes')
-    .select('*, categories(name)')
+    .select('*, categories!inner(name)')
     .eq('is_public', true)
-    .or(`category_id.eq.${categoryId || '00000000-0000-0000-0000-000000000000'},config->>category.eq.${category}`);
+    .eq('categories.is_public', true)
+    .or(`category_id.eq.${categoryId},config->>category.eq.${category}`);
 
   if (error) {
     return [];
