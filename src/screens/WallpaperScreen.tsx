@@ -162,7 +162,7 @@ export default function WallpaperScreen() {
       <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
       <View style={[styles.header, { paddingTop: insets.top + Spacing.sm, overflow: 'hidden', position: 'relative', minHeight: insets.top + Spacing.xl * 3 }]}>
         <Image
-          source={{ uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1793720438/copy_of_59d85fdf5cd9aea7802a4b926ed2dd2b.jpg' }}
+          source={{ uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1795249878/59d85fdf5cd9aea7802a4b926ed2dd2b.jpg' }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
         />
