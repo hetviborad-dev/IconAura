@@ -199,7 +199,9 @@ async function importSingleTheme(options: any) {
     });
 
     const finalIconValue = (iconType === 'pattern' && uploadedIconPatternUrl) ? uploadedIconPatternUrl : iconValue;
-    const finalBgValue = (bgType === 'pattern' && uploadedBgPatternUrl) ? uploadedBgPatternUrl : bgValue;
+    const finalBgValue = bgType === 'transparent'
+      ? 'transparent'
+      : (bgType === 'pattern' && uploadedBgPatternUrl) ? uploadedBgPatternUrl : bgValue;
 
     const config = {
       description,

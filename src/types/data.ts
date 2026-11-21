@@ -27,6 +27,13 @@ export interface ThemeLayer {
   value: string; 
 }
 
+export type BgType = ThemeLayer['type'] | 'transparent';
+
+export interface ThemeBackground {
+  type: BgType;
+  value: string;
+}
+
 export interface WallpaperAsset {
   url: string;
   preview?: string;
@@ -39,7 +46,7 @@ export interface ThemeDefinition {
   category: ThemeCategoryId;
   featuredApps: AppId[];
   icon: ThemeLayer;
-  background: ThemeLayer;
+  background: ThemeBackground;
   isPremium: boolean;
   color_tags?: string[];
   theme_tags?: string[];

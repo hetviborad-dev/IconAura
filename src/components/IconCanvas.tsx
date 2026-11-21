@@ -15,10 +15,11 @@ interface IconCanvasProps {
 
 export default function IconCanvas({ appId, theme, size, isCapture = false, shape }: IconCanvasProps) {
 
+  const isGlass = theme.background.type === 'transparent';
   const borderRadius = useMemo(() => {
     if (shape === 'square') return size * 0.1;
-    return isCapture ? 0 : size * 0.22;
-  }, [shape, size, isCapture]);
+    return isCapture && !isGlass ? 0 : size * 0.22;
+  }, [shape, size, isCapture, isGlass]);
 
   return (
     <View style={[
@@ -29,7 +30,7 @@ export default function IconCanvas({ appId, theme, size, isCapture = false, shap
         borderRadius: borderRadius
       }
     ]}>
-      <BackgroundLayer layer={theme.background} size={size} />
+      <BackgroundLayer layer={theme.background} size={size} borderRadius={borderRadius} />
       <View style={styles.iconWrapper}>
         <IconLayer
           appId={appId}
