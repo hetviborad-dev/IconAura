@@ -19,6 +19,8 @@ class InstalledAppsModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String = "InstalledApps"
 
+  override fun getConstants(): Map<String, Any> = mapOf("appVersion" to BuildConfig.VERSION_NAME)
+
   
   @ReactMethod
   fun getInstalledApps(appPackageNames: com.facebook.react.bridge.ReadableArray, promise: Promise) {

@@ -1,6 +1,7 @@
-import { Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 import { supabase } from '../lib/supabase';
-import { APP_VERSION } from '../data/config';
+
+const ANDROID_STORE_URL = 'https://play.google.com/store/apps/details?id=com.hetvi.iconaura';
 
 export interface VersionCheckResult {
   currentVersion: string;
@@ -26,10 +27,14 @@ function compareVersions(a: string, b: string): number {
 }
 
 export async function checkForAppUpdate(): Promise<VersionCheckResult> {
-  const currentVersion = APP_VERSION;
+  const currentVersion: string = NativeModules.InstalledApps?.appVersion?.trim() ?? '';
   const platform = Platform.OS === 'ios' ? 'ios' : 'android';
 
   try {
+    if (!currentVersion) {
+      throw new Error('Installed app version is unavailable');
+    }
+
     const { data, error } = await supabase
       .from('app_versions')
       .select('min_version, latest_version, force_update, store_url, message')
@@ -52,7 +57,7 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
     }
 
     const minVersion = data.min_version ?? currentVersion;
-    const latestVersion = data.latest_version ?? currentVersion;
+    const latestVersion = data.latest_version ?? minVersion;
     const belowMin = compareVersions(currentVersion, minVersion) < 0;
     const belowLatest = compareVersions(currentVersion, latestVersion) < 0;
     const forceUpdate = Boolean(data.force_update);
@@ -61,7 +66,7 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
       currentVersion,
       latestVersion,
       minVersion,
-      required: belowLatest && (belowMin || forceUpdate),
+      required: belowMin || (belowLatest && forceUpdate),
       storeUrl: data.store_url ?? null,
       message: data.message ?? 'A new version is available. Please update to continue.',
       error: null,
@@ -77,4 +82,23 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+export async function openAppUpdate(storeUrl: string | null): Promise<boolean> {
+  const urls = new Set([
+    storeUrl?.trim(),
+    Platform.OS === 'android' ? ANDROID_STORE_URL : undefined,
+  ]);
+
+  for (const url of urls) {
+    if (!url) continue;
+    try {
+      await Linking.openURL(url);
+      return true;
+    } catch {
+      // Try the next store URL if this one could not be opened.
+    }
+  }
+
+  return false;
 }

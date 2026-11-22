@@ -4,10 +4,11 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  Linking,
+  Alert,
   ActivityIndicator,
 } from 'react-native';
 import { Colors, Spacing, Typography, Radius } from '../constants/design';
+import { openAppUpdate } from '../services/versionCheck';
 import FontText from './FontText';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
@@ -27,12 +28,11 @@ export default function ForceUpdateModal({
   const [opening, setOpening] = React.useState(false);
 
   const handleUpdate = async () => {
-    if (!storeUrl) return;
-    try {
-      setOpening(true);
-      await Linking.openURL(storeUrl);
-    } finally {
-      setOpening(false);
+    setOpening(true);
+    const opened = await openAppUpdate(storeUrl);
+    setOpening(false);
+    if (!opened) {
+      Alert.alert('Could not open the store', 'Please try again or search for IconAura in your app store.');
     }
   };
 
@@ -60,7 +60,7 @@ export default function ForceUpdateModal({
             style={[styles.button, opening && styles.buttonDisabled]}
             onPress={handleUpdate}
             activeOpacity={0.8}
-            disabled={opening || !storeUrl}
+            disabled={opening}
           >
             {opening ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
