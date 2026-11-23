@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import {
   View,
+  type ViewProps,
   StyleSheet,
   ScrollView,
   useColorScheme,
@@ -16,8 +17,10 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from '@sbaiahmed1/react-native-blur';
-import WhatsAppIcon from '../assets/icons/simple-icons--whatsapp.svg';
-import LogoIcon from '../assets/appsIcons/logo.svg';
+import MaskedView from '@react-native-masked-view/masked-view';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import IconCanvas from '../components/IconCanvas';
+import type { WidgetIconShape } from '../types/shortcut';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -58,6 +61,7 @@ import AdBanner from '../components/AdBanner';
 import AppSelectionRow from '../components/AppSelectionRow';
 import PickerAppIcon from '../components/PickerAppIcon';
 import PrimaryButton from '../components/PrimaryButton';
+import IconPlacementSheet from '../components/IconPlacementSheet';
 import ShapeNameSelectionModal from '../components/ShapeNameSelectionModal';
 import { getWallpaperUnlockKey, loadWallpaperUnlocks } from '../services/local/wallpaperUnlockStorage';
 import WallpaperSelectionModal from '../components/WallpaperSelectionModal';
@@ -68,6 +72,23 @@ import FontText from '../components/FontText';
 const { HomeShortcut } = NativeModules;
 
 const SUPPORTED_APPS = getAllApps();
+
+// Keep this 100×100 outline in sync with the Android widget mask.
+const ROUNDED_DIAMOND_PATH = 'M50 0 C65 0 72 9 81 19 C91 28 100 35 100 50 C100 65 91 72 81 81 C72 91 65 100 50 100 C35 100 28 91 19 81 C9 72 0 65 0 50 C0 35 9 28 19 19 C28 9 35 0 50 0 Z';
+
+const SHAPE_PREVIEW_SIZE = 58;
+const ShapePreviewMask = MaskedView as unknown as React.ComponentType<ViewProps & {
+  maskElement: React.ReactElement;
+  children: React.ReactNode;
+}>;
+
+type IconShape = 'round' | 'square' | WidgetIconShape;
+
+const WIDGET_SHAPES = [
+  { shape: 'circle', label: 'Round' },
+  { shape: 'roundedDiamond', label: 'Rounded Diamond' },
+  { shape: 'square', label: 'Square' },
+] as const;
 
 type IconPlacement =
   | { type: 'bulk'; themeId: string }
@@ -153,7 +174,7 @@ export default function ThemeDetailScreen({
   const [isShapePickerVisible, setIsShapePickerVisible] = useState(false);
   const [placement, setPlacement] = useState<IconPlacement | null>(null);
   const [showRoundShortcutBadge, setShowRoundShortcutBadge] = useState(true);
-  const [selectedShape, setSelectedShape] = useState<'round' | 'square' | undefined>(undefined);
+  const [selectedShape, setSelectedShape] = useState<IconShape>();
   const [isNamePickerVisible, setIsNamePickerVisible] = useState(false);
   const [isApplyingIcons, setIsApplyingIcons] = useState(false);
   const hasInitializedSelection = React.useRef(false);
@@ -325,6 +346,7 @@ export default function ThemeDetailScreen({
     };
   }, [theme.id]);
 
+  const previewAppId = placement?.type === 'single' ? placement.appId : (selectedApps.values().next().value ?? 'whatsapp');
   const textColor = Colors.textPrimary;
   const secondaryTextColor = Colors.textSecondary;
 
@@ -429,7 +451,7 @@ export default function ThemeDetailScreen({
     }
   };
 
-  const handleShapeSelection = (shape: 'round' | 'square') => {
+  const handleShapeSelection = (shape: IconShape) => {
     setSelectedShape(shape);
     setIsShapePickerVisible(false);
     setIsNamePickerVisible(true);
@@ -518,6 +540,7 @@ export default function ThemeDetailScreen({
             : await createSquareWidget({
                 ...config,
                 showLabel: withName,
+                widgetShape: selectedShape === 'square' ? undefined : selectedShape,
                 labelColor: withName
                   ? color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : color || getContrastColor(theme.background.value)
                   : '#FFFFFF',
@@ -542,7 +565,8 @@ export default function ThemeDetailScreen({
 
       if (!mounted.current || !navigation.isFocused() || access.current.themeId !== placement.themeId) return;
       if (requested > 0) {
-        showToast(isSingle ? 'Confirm placement on your home screen' : `Theme applied as ${selectedShape} ${withName ? 'with' : 'without'} names!`);
+        const shapeLabel = WIDGET_SHAPES.find(option => option.shape === selectedShape)?.label.toLowerCase() ?? 'round';
+        showToast(isSingle ? 'Confirm placement on your home screen' : `Theme applied as ${shapeLabel} ${withName ? 'with' : 'without'} names!`);
       } else if (canApply()) {
         Alert.alert('Could not add icons', placementError || 'Please try again.');
       } else if (
@@ -645,7 +669,7 @@ export default function ThemeDetailScreen({
           <ShortcutIconCapture
             appId={capturingAppId}
             theme={theme}
-            shape={selectedShape}
+            shape={selectedShape === 'square' ? 'square' : 'round'}
             onCaptureReady={registerCapture}
           />
         </View>
@@ -896,84 +920,78 @@ export default function ThemeDetailScreen({
         }}
       />
 
-      <Modal visible={isShapePickerVisible} onRequestClose={cancelPlacement} transparent animationType="fade">
-        <View style={[styles.modalOverlay, styles.justifyCenter, styles.alignCenter]}>
-          <View style={styles.modalContentShapePicker}>
-            <FontText color={textColor} size={Typography.sizes.h3} name="bold" style={styles.textAlignCenter}>
-              Which style do you want to set?
+      <IconPlacementSheet
+        visible={isShapePickerVisible}
+        title="Choose icon style"
+        onClose={cancelPlacement}
+      >
+        <FontText color={secondaryTextColor} size={Typography.sizes.bodySmall} name="semibold">
+          Home screen widgets
+        </FontText>
+        <View style={styles.shapeOptionsRow}>
+          {WIDGET_SHAPES.map(({ shape, label }) => (
+            <TouchableOpacity
+              key={shape}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} widget`}
+              activeOpacity={0.75}
+              style={styles.shapeOption}
+              onPress={() => handleShapeSelection(shape)}
+            >
+              <ShapePreviewMask
+                style={styles.shapePreview}
+                maskElement={(
+                  <Svg width={SHAPE_PREVIEW_SIZE} height={SHAPE_PREVIEW_SIZE} viewBox="0 0 100 100">
+                    {shape === 'roundedDiamond' ? (
+                      <Path d={ROUNDED_DIAMOND_PATH} fill="#FFFFFF" />
+                    ) : shape === 'circle' ? (
+                      <Circle cx={50} cy={50} r={50} fill="#FFFFFF" />
+                    ) : (
+                      <Rect width={100} height={100} rx={10} fill="#FFFFFF" />
+                    )}
+                  </Svg>
+                )}
+              >
+                <IconCanvas
+                  appId={previewAppId}
+                  theme={theme}
+                  size={SHAPE_PREVIEW_SIZE}
+                  isCapture
+                  shape={shape === 'square' ? 'square' : 'round'}
+                />
+              </ShapePreviewMask>
+              <FontText color={textColor} size={Typography.sizes.caption} name="semibold" style={styles.textAlignCenter}>
+                {label}
+              </FontText>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          activeOpacity={0.75}
+          style={styles.shortcutOption}
+          onPress={() => handleShapeSelection('round')}
+        >
+          <View style={styles.shortcutOptionIcon}>
+            <IconCanvas appId={previewAppId} theme={theme} size={44} isCapture />
+          </View>
+          <View style={styles.flex1}>
+            <FontText color={textColor} size={Typography.sizes.body} name="semibold">
+              For folders and the bottom row
             </FontText>
-            {placement?.type === 'bulk' && (
-              <FontText color={secondaryTextColor} size={Typography.sizes.bodySmall} name="regular" style={styles.textCenterMb24}>
-                You can add both at once.
+            <FontText color={secondaryTextColor} size={Typography.sizes.caption} style={styles.shortcutOptionDescription}>
+              Works anywhere on your home screen.
+            </FontText>
+            {showRoundShortcutBadge && (
+              <FontText color={secondaryTextColor} size={Typography.sizes.caption} style={styles.shortcutOptionDescription}>
+                Your phone may add a small badge.
               </FontText>
             )}
-
-            <View style={styles.shapeOptionsRow}>
-              <TouchableOpacity
-                style={styles.shapeOption}
-                onPress={() => handleShapeSelection('round')}
-              >
-                <FontText color={textColor} size={Typography.sizes.body} name="semibold">Round</FontText>
-                <View style={styles.shapePreviewContainer}>
-                  <View style={styles.roundShapePreview}>
-                    <WhatsAppIcon width={'65%'} height="65%" />
-                  </View>
-                  {showRoundShortcutBadge && (
-                    <View style={styles.previewBadge}>
-                      <LogoIcon width="15" height="15" />
-                    </View>
-                  )}
-                </View>
-                <View style={styles.infoContainer}>
-                  <View style={styles.infoRow}>
-                    <Ionicons
-                      name={showRoundShortcutBadge ? 'alert-circle' : 'checkmark-circle'}
-                      size={14}
-                      color={showRoundShortcutBadge ? '#FFC107' : Colors.success}
-                    />
-                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>
-                      {showRoundShortcutBadge ? 'Badge depends on the launcher' : 'No Watermark'}
-                    </FontText>
-                  </View>
-                  <View style={styles.infoRow}>
-                    <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
-                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>Can be added to the Dock & Folder</FontText>
-                  </View>
-                </View>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.shapeOption}
-                onPress={() => handleShapeSelection('square')}
-              >
-                <FontText color={textColor} size={Typography.sizes.body} name="semibold">Square</FontText>
-                <View style={styles.shapePreviewContainer}>
-                  <View style={styles.squareShapePreview}>
-                    <WhatsAppIcon width={'65%'} height="65%" />
-                  </View>
-                </View>
-                <View style={styles.infoContainer}>
-                  <View style={styles.infoRow}>
-                    <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
-                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>No Watermark</FontText>
-                  </View>
-                  <View style={styles.infoRow}>
-                    <Ionicons name="alert-circle" size={14} color="#FFC107" />
-                    <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="regular" style={styles.lh14}>Cannot be added to Dock & Folder</FontText>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={styles.closeShapePicker}
-              onPress={cancelPlacement}
-            >
-              <FontText color={secondaryTextColor} size={Typography.sizes.caption} style={styles.mt10}>Cancel</FontText>
-            </TouchableOpacity>
           </View>
-        </View>
-      </Modal>
+          <Ionicons name="chevron-forward" size={18} color={secondaryTextColor} />
+        </TouchableOpacity>
+      </IconPlacementSheet>
 
       <Modal visible={isPickerVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
@@ -1272,66 +1290,38 @@ const styles = StyleSheet.create({
   },
   shapeOptionsRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 24,
-    marginBottom: 30,
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 16,
   },
   shapeOption: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
-    gap: 12,
-    width: 140,
+    gap: 10,
+    paddingHorizontal: 3,
+    paddingVertical: 14,
+    backgroundColor: Colors.backgroundSecondary,
+    borderColor: Colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
   },
-  shapePreviewContainer: {
-    width: 80,
-    height: 80,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-    position: 'relative',
-  },
-  previewBadge: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
-    backgroundColor: Colors.background,
-    borderRadius: 7,
-    padding: 3,
-  },
-  infoContainer: {
-    gap: 6,
-    alignItems: 'flex-start',
-    width: '100%',
-  },
-  infoRow: {
+  shapePreview: { width: SHAPE_PREVIEW_SIZE, height: SHAPE_PREVIEW_SIZE },
+  shortcutOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 28,
+    gap: 12,
+    padding: 12,
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: 16,
   },
-  roundShapePreview: {
-    width: 60,
-    height: 60,
-    borderRadius: 25,
-    backgroundColor: Colors.primary,
-    borderWidth: 2,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+  shortcutOptionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    overflow: 'hidden',
   },
-  squareShapePreview: {
-    width: 60,
-    height: 60,
-    borderRadius: 10,
-    backgroundColor: Colors.primary,
-    borderWidth: 2,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeShapePicker: {
-    marginTop: 10,
-    padding: 10,
-  },
+  shortcutOptionDescription: { marginTop: 2 },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1388,23 +1378,9 @@ const styles = StyleSheet.create({
   skeletonIcon: { width: 40, height: 40, borderRadius: 8, marginRight: Spacing.sm },
   skeletonBar: { width: '70%', height: 20, borderRadius: 4, marginRight: Spacing.sm },
   skeletonDot: { width: 20, height: 20, borderRadius: 10 },
-  textCenterMb24: { textAlign: 'center', marginBottom: 24 },
   lh14: { lineHeight: 14 },
-  mt10: { marginTop: 10 },
   flex1: { flex: 1 },
   opacity6: { opacity: 0.6 },
 
-  justifyCenter: { justifyContent: 'center' },
-  alignCenter: { alignItems: 'center' },
-  modalContentShapePicker: {
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 'auto',
-    maxHeight: '75%',
-    width: '92%',
-    padding: 24,
-    borderRadius: 24,
-  },
   sectionHeaderInline: { paddingHorizontal: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

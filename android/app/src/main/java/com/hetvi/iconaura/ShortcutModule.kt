@@ -9,6 +9,13 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Log
@@ -18,6 +25,7 @@ import com.hetvi.iconaura.widgets.WidgetConfigManager
 import com.hetvi.iconaura.widgets.SquareIconWidgetProvider
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.PathParser
 import androidx.core.graphics.drawable.IconCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -415,7 +423,12 @@ val successCallback = PendingIntent.getBroadcast(
   fun createSquareWidget(config: ReadableMap, promise: Promise) {
     try {
       val appPackageName = config.getString("appPackageName") ?: throw IllegalArgumentException("appPackageName required")
-      val iconPngBase64 = config.getString("iconPngBase64") ?: throw IllegalArgumentException("iconPngBase64 required")
+      val sourceIcon = config.getString("iconPngBase64") ?: throw IllegalArgumentException("iconPngBase64 required")
+      val shape = if (config.hasKey("widgetShape")) config.getString("widgetShape") else null
+      val iconPngBase64 = when (shape) {
+        "circle", "roundedDiamond" -> maskWidgetIcon(sourceIcon, shape)
+        else -> sourceIcon
+      }
       val label = config.getString("label") ?: throw IllegalArgumentException("label required")
 
       Log.i(TAG, "Requesting Square widget for: $appPackageName")
@@ -424,90 +437,56 @@ val successCallback = PendingIntent.getBroadcast(
       val labelColor = config.getString("labelColor") ?: "#FFFFFF"
       val isPro = config.hasKey("isPro") && config.getBoolean("isPro")
 
-      val widgetConfig = WidgetConfig(appPackageName, iconPngBase64, label, showLabel, labelColor, isPro)
-      val configManager = WidgetConfigManager(context)
-      configManager.savePendingConfig(widgetConfig)
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val appWidgetManager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, SquareIconWidgetProvider::class.java)
-
-        val callbackIntent = Intent("com.hetvi.iconaura.WIDGET_ADDED").apply {
-          setPackage(context.packageName)
-          putExtra("widgetCreated", true)
-        }
-        val successCallback = PendingIntent.getBroadcast(
-          context,
-          0,
-          callbackIntent,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        
-        
-        
-        
-        val layoutId = if (showLabel) R.layout.square_icon_widget_with_name else R.layout.square_icon_widget_without_name
-        val previewViews = android.widget.RemoteViews(context.packageName, layoutId)
-        try {
-          val decodedBytes = android.util.Base64.decode(iconPngBase64, android.util.Base64.DEFAULT)
-          val bitmap = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
-          if (bitmap != null) {
-            previewViews.setImageViewBitmap(R.id.widget_icon, bitmap)
-          }
-        } catch (e: Exception) {
-          Log.e(TAG, "Failed to set preview bitmap", e)
-        }
-
-        val extras = android.os.Bundle().apply {
-          putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews)
-        }
-        var pinned = false
-
-        
-        try {
-          val m1 = appWidgetManager.javaClass.getMethod("requestPinAppWidget", ComponentName::class.java, PendingIntent::class.java)
-          m1.invoke(appWidgetManager, provider, successCallback)
-          pinned = true
-        } catch (e1: Exception) {
-          Log.d(TAG, "Reflection Sig 1 failed: ${e1.message}")
-        }
-
-        if (!pinned) {
-          
-          try {
-            val m2 = appWidgetManager.javaClass.getMethod("requestPinAppWidget", ComponentName::class.java, PendingIntent::class.java, android.os.Bundle::class.java)
-            m2.invoke(appWidgetManager, provider, successCallback, extras)
-            pinned = true
-          } catch (e2: Exception) {
-            Log.d(TAG, "Reflection Sig 2 failed: ${e2.message}")
-          }
-        }
-
-        if (!pinned) {
-          
-          try {
-            val m3 = appWidgetManager.javaClass.getMethod("requestPinAppWidget", ComponentName::class.java, android.os.Bundle::class.java, PendingIntent::class.java)
-            m3.invoke(appWidgetManager, provider, extras, successCallback)
-            pinned = true
-          } catch (e3: Exception) {
-            Log.d(TAG, "Reflection Sig 3 failed: ${e3.message}")
-          }
-        }
-
-        if (!pinned) {
-          Log.e(TAG, "All widget pinning attempts failed.")
-          promise.reject("WIDGET_PIN_ERROR", "Could not find a valid requestPinAppWidget method on this device.")
-          return
-        }
-
-        val result = WritableNativeMap()
-        result.putBoolean("success", true)
-        result.putString("message", "Widget pinning requested. User confirmation required.")
-        promise.resolve(result)
-      } else {
-        promise.reject("SDK_TOO_LOW", "App widgets pinning requires Android 8.0+")
+      val appWidgetManager = AppWidgetManager.getInstance(context)
+      if (!appWidgetManager.isRequestPinAppWidgetSupported) {
+        promise.reject("WIDGET_PIN_UNSUPPORTED", "This launcher does not support adding widgets from IconAura.")
+        return
       }
+
+      val widgetConfig = WidgetConfig(appPackageName, iconPngBase64, label, showLabel, labelColor, isPro)
+      val previewLayout = if (showLabel) R.layout.square_icon_widget_with_name else R.layout.square_icon_widget_without_name
+      val previewViews = android.widget.RemoteViews(context.packageName, previewLayout)
+      val bytes = android.util.Base64.decode(iconPngBase64, android.util.Base64.DEFAULT)
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
+        previewViews.setImageViewBitmap(R.id.widget_icon, Bitmap.createScaledBitmap(bitmap, 256, 256, true))
+      }
+      if (showLabel) {
+        previewViews.setViewVisibility(R.id.widget_label, android.view.View.VISIBLE)
+        previewViews.setTextViewText(R.id.widget_label, label)
+        previewViews.setTextColor(R.id.widget_label, android.graphics.Color.parseColor(labelColor))
+      }
+      val extras = android.os.Bundle().apply {
+        putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews)
+      }
+
+      val configManager = WidgetConfigManager(context)
+      val requestId = configManager.savePinRequest(widgetConfig)
+      val provider = ComponentName(context, SquareIconWidgetProvider::class.java)
+      val callbackIntent = Intent(SquareIconWidgetProvider.ACTION_PIN_CONFIRMED).apply {
+        component = provider
+        data = android.net.Uri.parse("iconaura://widget-pin/$requestId")
+      }
+      val successCallback = PendingIntent.getBroadcast(
+        context, 0, callbackIntent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+      )
+      val pinned = try {
+        appWidgetManager.requestPinAppWidget(provider, extras, successCallback)
+      } catch (error: Exception) {
+        configManager.discardPinRequest(requestId)
+        successCallback.cancel()
+        throw error
+      }
+      if (!pinned) {
+        configManager.discardPinRequest(requestId)
+        successCallback.cancel()
+        promise.reject("WIDGET_PIN_ERROR", "The launcher declined the widget request.")
+        return
+      }
+
+      val result = WritableNativeMap()
+      result.putBoolean("success", true)
+      result.putString("message", "Widget pinning requested. User confirmation required.")
+      promise.resolve(result)
     } catch (e: Exception) {
       Log.e(TAG, "Square widget creation failed", e)
       promise.reject("WIDGET_ERROR", e.message, e)
@@ -542,6 +521,35 @@ val successCallback = PendingIntent.getBroadcast(
   }
 
   
+  private fun maskWidgetIcon(source: String, shape: String): String {
+    val bytes = android.util.Base64.decode(source, android.util.Base64.DEFAULT)
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      ?: throw IllegalArgumentException("Could not decode widget icon")
+    val size = minOf(bitmap.width, bitmap.height)
+    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    if (shape == "circle") {
+      val radius = size / 2f
+      canvas.drawCircle(radius, radius, radius, paint)
+    } else {
+      // Match the 100×100 outline in the ThemeDetail picker preview.
+      val path = PathParser.createPathFromPathData(
+        "M50 0 C65 0 72 9 81 19 C91 28 100 35 100 50 C100 65 91 72 81 81 C72 91 65 100 50 100 C35 100 28 91 19 81 C9 72 0 65 0 50 C0 35 9 28 19 19 C28 9 35 0 50 0 Z"
+      )
+      val scale = size / 100f
+      path.transform(Matrix().apply { setScale(scale, scale) })
+      canvas.drawPath(path, paint)
+    }
+
+    return java.io.ByteArrayOutputStream().use { stream ->
+      output.compress(Bitmap.CompressFormat.PNG, 100, stream)
+      android.util.Base64.encodeToString(stream.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+  }
+
   private fun createIconFromBase64(
     iconPngBase64: String,
     appName: String,

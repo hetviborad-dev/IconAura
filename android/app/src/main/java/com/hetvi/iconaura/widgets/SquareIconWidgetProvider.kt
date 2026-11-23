@@ -15,6 +15,7 @@ import com.hetvi.iconaura.R
 
 class SquareIconWidgetProvider : AppWidgetProvider() {
     companion object {
+        const val ACTION_PIN_CONFIRMED = "com.hetvi.iconaura.WIDGET_ADDED"
         private const val TAG = "IconAura.SquareWidget"
 
         fun refreshAll(context: Context) {
@@ -22,6 +23,22 @@ class SquareIconWidgetProvider : AppWidgetProvider() {
             val provider = ComponentName(context, SquareIconWidgetProvider::class.java)
             val ids = appWidgetManager.getAppWidgetIds(provider)
             SquareIconWidgetProvider().onUpdate(context, appWidgetManager, ids)
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_PIN_CONFIRMED) {
+            super.onReceive(context, intent)
+            return
+        }
+        val requestId = intent.data?.lastPathSegment ?: return
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+
+        val manager = AppWidgetManager.getInstance(context)
+        val configManager = WidgetConfigManager(context)
+        if (configManager.confirmPinRequest(requestId, widgetId)) {
+            updateWidget(context, manager, widgetId, configManager)
         }
     }
 
@@ -40,74 +57,59 @@ class SquareIconWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         configManager: WidgetConfigManager
     ) {
-        var config = configManager.getConfig(appWidgetId)
+        val config = configManager.getConfig(appWidgetId) ?: return
 
-        if (config == null) {
-            Log.i(TAG, "Widget $appWidgetId has no config, checking pending queue...")
-            config = configManager.popPendingConfig()
-            if (config != null) {
-                configManager.saveConfig(appWidgetId, config)
-                Log.i(TAG, "Assigned pending config to widget $appWidgetId: ${config.packageName}")
-            }
-        }
-
-        val layoutId = if (config?.showLabel == true) R.layout.square_icon_widget_with_name else R.layout.square_icon_widget_without_name
+        val layoutId = if (config.showLabel) R.layout.square_icon_widget_with_name else R.layout.square_icon_widget_without_name
         val views = RemoteViews(context.packageName, layoutId)
 
-        if (config != null) {
-            try {
-                val proEnabled = context.getSharedPreferences("IconAuraProPrefs", Context.MODE_PRIVATE)
-                    .getBoolean("pro_access_active", true)
-                if (config.isPro && !proEnabled) {
-                    views.setImageViewBitmap(R.id.widget_icon, createProLockedBitmap())
-                    if (config.showLabel) {
-                        views.setViewVisibility(R.id.widget_label, android.view.View.VISIBLE)
-                        views.setTextViewText(R.id.widget_label, "Pro expired")
-                        views.setTextColor(R.id.widget_label, android.graphics.Color.WHITE)
-                    } else {
-                        views.setViewVisibility(R.id.widget_label, android.view.View.GONE)
-                    }
+        try {
+            val proEnabled = context.getSharedPreferences("IconAuraProPrefs", Context.MODE_PRIVATE)
+                .getBoolean("pro_access_active", true)
+            if (config.isPro && !proEnabled) {
+                views.setImageViewBitmap(R.id.widget_icon, createProLockedBitmap())
+                if (config.showLabel) {
+                    views.setViewVisibility(R.id.widget_label, android.view.View.VISIBLE)
+                    views.setTextViewText(R.id.widget_label, "Pro expired")
+                    views.setTextColor(R.id.widget_label, android.graphics.Color.WHITE)
                 } else {
-                    val decodedBytes = Base64.decode(config.iconBase64, Base64.DEFAULT)
-                    val bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
-
-                    if (bitmap != null) {
-                        views.setImageViewBitmap(R.id.widget_icon, bitmap)
-                    } else {
-                        Log.e(TAG, "Decoded bitmap is null for widget $appWidgetId")
-                    }
-
-                    if (config.showLabel) {
-                        views.setViewVisibility(R.id.widget_label, android.view.View.VISIBLE)
-                        views.setTextViewText(R.id.widget_label, config.label)
-                        views.setTextColor(R.id.widget_label, android.graphics.Color.parseColor(config.labelColor))
-                    } else {
-                        views.setViewVisibility(R.id.widget_label, android.view.View.GONE)
-                    }
-
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(config.packageName)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        val pendingIntent = PendingIntent.getActivity(
-                            context,
-                            appWidgetId,
-                            launchIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        )
-                        views.setOnClickPendingIntent(R.id.widget_icon, pendingIntent)
-                        views.setOnClickPendingIntent(R.id.widget_label, pendingIntent)
-                    } else {
-                        Log.e(TAG, "No launch intent found for ${config.packageName}")
-                    }
+                    views.setViewVisibility(R.id.widget_label, android.view.View.GONE)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error updating widget $appWidgetId", e)
-            }
-        } else {
-            Log.w(TAG, "Widget $appWidgetId has no configuration available")
-            
-        }
+            } else {
+                val decodedBytes = Base64.decode(config.iconBase64, Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
 
+                if (bitmap != null) {
+                    views.setImageViewBitmap(R.id.widget_icon, bitmap)
+                } else {
+                    Log.e(TAG, "Decoded bitmap is null for widget $appWidgetId")
+                }
+
+                if (config.showLabel) {
+                    views.setViewVisibility(R.id.widget_label, android.view.View.VISIBLE)
+                    views.setTextViewText(R.id.widget_label, config.label)
+                    views.setTextColor(R.id.widget_label, android.graphics.Color.parseColor(config.labelColor))
+                } else {
+                    views.setViewVisibility(R.id.widget_label, android.view.View.GONE)
+                }
+
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(config.packageName)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val pendingIntent = PendingIntent.getActivity(
+                        context,
+                        appWidgetId,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    views.setOnClickPendingIntent(R.id.widget_icon, pendingIntent)
+                    views.setOnClickPendingIntent(R.id.widget_label, pendingIntent)
+                } else {
+                    Log.e(TAG, "No launch intent found for ${config.packageName}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating widget $appWidgetId", e)
+        }
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 

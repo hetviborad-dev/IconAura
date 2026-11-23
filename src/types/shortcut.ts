@@ -8,6 +8,8 @@ export interface ShortcutResult {
   error?: string;
 }
 
+export type WidgetIconShape = 'circle' | 'roundedDiamond';
+
 export interface ShortcutConfig {
   appPackageName: string;
   shortcutId: string;
@@ -18,6 +20,7 @@ export interface ShortcutConfig {
   themeId?: string;
   labelColor?: string;
   showLabel?: boolean;
+  widgetShape?: WidgetIconShape;
   isPro?: boolean;
 }
 

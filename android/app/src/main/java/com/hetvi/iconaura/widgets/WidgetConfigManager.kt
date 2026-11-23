@@ -3,7 +3,7 @@ package com.hetvi.iconaura.widgets
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import java.util.UUID
 
 data class WidgetConfig(
     val packageName: String,
@@ -20,7 +20,8 @@ class WidgetConfigManager(context: Context) {
 
     companion object {
         private const val KEY_CONFIG_PREFIX = "widget_config_"
-        private const val KEY_PENDING_QUEUE = "pending_widget_queue"
+        private const val KEY_REQUEST_PREFIX = "widget_request_"
+        private const val REQUEST_TTL_MS = 24 * 60 * 60 * 1000L
     }
 
     fun saveConfig(widgetId: Int, config: WidgetConfig) {
@@ -33,24 +34,28 @@ class WidgetConfigManager(context: Context) {
         return gson.fromJson(json, WidgetConfig::class.java)
     }
 
-    fun savePendingConfig(config: WidgetConfig) {
-        val queue = getPendingQueue().toMutableList()
-        queue.add(config)
-        prefs.edit().putString(KEY_PENDING_QUEUE, gson.toJson(queue)).apply()
+    fun savePinRequest(config: WidgetConfig): String {
+        val now = System.currentTimeMillis()
+        val requestId = "${now}_${UUID.randomUUID()}"
+        val editor = prefs.edit().remove("pending_widget_queue")
+        for (key in prefs.all.keys) {
+            if (!key.startsWith(KEY_REQUEST_PREFIX)) continue
+            val createdAt = key.removePrefix(KEY_REQUEST_PREFIX).substringBefore('_').toLongOrNull()
+            if (createdAt == null || now - createdAt > REQUEST_TTL_MS) editor.remove(key)
+        }
+        editor.putString("$KEY_REQUEST_PREFIX$requestId", gson.toJson(config)).apply()
+        return requestId
     }
 
-    fun popPendingConfig(): WidgetConfig? {
-        val queue = getPendingQueue().toMutableList()
-        if (queue.isEmpty()) return null
-        val config = queue.removeAt(0)
-        prefs.edit().putString(KEY_PENDING_QUEUE, gson.toJson(queue)).apply()
-        return config
+    fun confirmPinRequest(requestId: String, widgetId: Int): Boolean {
+        val requestKey = "$KEY_REQUEST_PREFIX$requestId"
+        val json = prefs.getString(requestKey, null) ?: return false
+        prefs.edit().remove(requestKey).putString("$KEY_CONFIG_PREFIX$widgetId", json).apply()
+        return true
     }
 
-    fun getPendingQueue(): List<WidgetConfig> {
-        val json = prefs.getString(KEY_PENDING_QUEUE, null) ?: return emptyList()
-        val type = object : TypeToken<List<WidgetConfig>>() {}.type
-        return gson.fromJson(json, type)
+    fun discardPinRequest(requestId: String) {
+        prefs.edit().remove("$KEY_REQUEST_PREFIX$requestId").apply()
     }
 
     fun removeConfig(widgetId: Int) {
