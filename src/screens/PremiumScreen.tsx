@@ -1,22 +1,25 @@
 import React from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
-  Linking,
-  Alert,
-  ActivityIndicator,
-  Image,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import LinearGradient from 'react-native-linear-gradient';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import RevenueCatUI from 'react-native-purchases-ui';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { useSubscription } from '../context/SubscriptionContext';
 import FontText from '../components/FontText';
+import { Colors, Layout, Radius, Spacing, TouchTarget, Typography } from '../constants/design';
+import { useSubscription } from '../context/SubscriptionContext';
+import type { RootStackParamList } from '../types/navigation';
 
 const FEATURE_GRAPHIC = require('../assets/images/aura_feature_graphic.png');
+const { body, bodySmall, caption, h1, h3, h4 } = Typography.sizes;
 
 const BENEFITS = [
   { icon: 'sparkles', text: '100+ premium icon themes' },
@@ -26,10 +29,19 @@ const BENEFITS = [
   { icon: 'flash-outline', text: 'Priority updates & new themes' },
 ];
 
-export default function PremiumScreen({ navigation }: any) {
+const PLAN_NAMES = {
+  lifetime: 'Lifetime access',
+  yearly: 'Yearly subscription',
+  monthly: 'Monthly subscription',
+  none: 'Premium access',
+};
+
+export default function PremiumScreen({
+  navigation,
+}: NativeStackScreenProps<RootStackParamList, 'Premium'>) {
   const {
     isPremium,
-    planType: activePlanType,
+    planType,
     expirationDate,
     restorePurchases,
     getManageSubscriptionUrl,
@@ -37,6 +49,14 @@ export default function PremiumScreen({ navigation }: any) {
     currentOffering,
     offeringLoading,
   } = useSubscription();
+
+  const handleClose = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate('HomeStack');
+    }
+  };
 
   const handleManageSubscription = async () => {
     const result = await getManageSubscriptionUrl();
@@ -50,185 +70,260 @@ export default function PremiumScreen({ navigation }: any) {
   };
 
   const handleRestore = async () => {
-    try {
-      const result = await restorePurchases();
-      if (result.success && result.isPremium) {
-        Alert.alert('Success', 'Purchases restored successfully.');
-      } else if (!result.isPremium) {
-        Alert.alert('No purchases found', 'We could not find an active premium subscription.');
-      } else if (result.error) {
-        Alert.alert('Restore failed', result.error);
-      }
-    } catch (error: any) {
-      Alert.alert('Restore failed', error?.message ?? 'Could not restore purchases.');
+    const result = await restorePurchases();
+    if (!result.success) {
+      Alert.alert('Restore failed', result.error || 'Could not restore purchases.');
+    } else if (result.isPremium) {
+      Alert.alert('Success', 'Purchases restored successfully.');
+    } else {
+      Alert.alert('No purchases found', 'We could not find an active premium subscription.');
     }
   };
 
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return '';
-    return new Date(dateString).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  };
-
-  const calculateRemainingDays = (dateString: string | null) => {
-    if (!dateString) return null;
-    const now = new Date();
-    const exp = new Date(dateString);
-    const diffTime = exp.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return diffDays > 0 ? diffDays : 0;
-  };
-
-  // For non-subscribers, use RevenueCat's paywall UI directly.
-  if (!isPremium) {
-    if (offeringLoading) {
-      return (
-        <LinearGradient colors={['#0B0B0F', '#12101A', '#0B0B0F']} style={styles.container}>
-          <SafeAreaView style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#FFD700" />
-            <FontText color="#A7A7B2" size={14} name="semibold" style={styles.loadingText}>Preparing premium plans…</FontText>
-          </SafeAreaView>
-        </LinearGradient>
-      );
-    }
-
-    return (
-      <View style={styles.container}>
-        <RevenueCatUI.Paywall
-          options={currentOffering ? { offering: currentOffering } : undefined}
-          onPurchaseCompleted={async (customerInfo: any) => {
-            updateSubscriptionState(customerInfo);
-          }}
-          onRestoreCompleted={async (customerInfo: any) => {
-            updateSubscriptionState(customerInfo);
-          }}
-        />
-      </View>
-    );
-  }
-
-  // Purchased state
-  const daysLeft = calculateRemainingDays(expirationDate);
-  const planName =
-    activePlanType === 'lifetime'
-      ? 'Lifetime Access'
-      : activePlanType === 'yearly'
-        ? 'Yearly Subscription'
-        : activePlanType === 'monthly'
-          ? 'Monthly Subscription'
-          : 'Aura Premium';
+  const expiry = expirationDate ? new Date(expirationDate) : null;
+  const daysLeft = expiry ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86_400_000)) : null;
 
   return (
-    <LinearGradient colors={['#0B0B0F', '#12101A', '#0B0B0F']} style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.topBar}>
-            <TouchableOpacity style={styles.iconButton} onPress={() => navigation.goBack()}>
-              <Icon name="close" size={22} color="#FFFFFF" />
-            </TouchableOpacity>
-            <FontText color="#FFFFFF" size={18} name="bold" style={styles.topBarTitle}>Premium</FontText>
-            <View style={styles.iconButtonPlaceholder} />
+    <SafeAreaView
+      edges={isPremium ? ['top', 'bottom', 'left', 'right'] : ['top', 'left', 'right']}
+      style={styles.container}
+    >
+      <View style={styles.header}>
+        <FontText accessibilityRole="header" color="textPrimary" size={h4} name="bold" allowFontScaling>
+          Premium
+        </FontText>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Close Premium"
+          onPress={handleClose}
+          style={styles.closeButton}
+        >
+          <Icon name="close" size={22} color={Colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+
+      {isPremium ? (
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+          <View style={styles.featureGraphic}>
+            <Image source={FEATURE_GRAPHIC} style={styles.featureImage} resizeMode="contain" />
           </View>
 
-          <Image source={FEATURE_GRAPHIC} style={styles.featureImage} resizeMode="cover" />
-
-          <View style={styles.activeRow}>
-            <View style={styles.activeDot} />
-            <FontText color="#FFD700" size={11} name="bold" style={styles.activeText}>PREMIUM ACTIVE</FontText>
+          <View style={styles.hero}>
+            <View style={styles.heroHeading}>
+              <View style={styles.proIcon}>
+                <Icon name="diamond" size={21} color={Colors.primary} />
+              </View>
+              <FontText accessibilityRole="header" color="textPrimary" size={h1} name="bold" style={styles.heroTitle} allowFontScaling>
+                IconAura PRO
+              </FontText>
+            </View>
+            <FontText color="textSecondary" size={bodySmall} lineHeightFactor={1.4} allowFontScaling>
+              Your premium benefits are active.
+            </FontText>
           </View>
-
-          <FontText color="#FFFFFF" size={28} name="bold" style={styles.heroTitle}>Aura Premium</FontText>
-          <FontText color="#A7A7B2" size={14} name="regular" style={styles.heroSubtitle}>Welcome back. Your premium benefits are active.</FontText>
 
           <View style={styles.card}>
             <View style={styles.rowBetween}>
-              <FontText color="#8A8A96" size={11} name="bold" style={styles.cardLabel}>CURRENT PLAN</FontText>
-              <View style={styles.activeTag}>
-                <FontText color="#0B0B0F" size={10} name="bold" style={styles.activeTagText}>ACTIVE</FontText>
+              <FontText color="textSecondary" size={bodySmall} name="semibold" allowFontScaling>
+                Current plan
+              </FontText>
+              <View style={styles.activeBadge}>
+                <Icon name="checkmark-circle" size={15} color={Colors.secondary} />
+                <FontText color="secondary" size={caption} name="bold" allowFontScaling>Active</FontText>
               </View>
             </View>
-            <FontText color="#FFFFFF" size={26} name="bold" style={styles.planValue}>{planName}</FontText>
-            {activePlanType !== 'lifetime' && expirationDate ? (
-              <View style={styles.detailsRow}>
+            <FontText color="textPrimary" size={h3} name="bold" allowFontScaling>
+              {PLAN_NAMES[planType]}
+            </FontText>
+            {planType === 'lifetime' ? (
+              <View style={styles.planDetails}>
+                <Icon name="infinite" size={19} color={Colors.secondary} />
+                <FontText color="textSecondary" size={bodySmall} style={styles.flexText} allowFontScaling>
+                  Lifetime access with no renewals.
+                </FontText>
+              </View>
+            ) : expiry && daysLeft !== null ? (
+              <View style={styles.planDetails}>
                 <View style={styles.detailItem}>
-                  <FontText color="#8A8A96" size={11} name="regular" style={styles.detailLabel}>Expires on</FontText>
-                  <FontText color="#FFFFFF" size={14} name="bold" style={styles.detailValue}>{formatDate(expirationDate)}</FontText>
+                  <FontText color="textSecondary" size={caption} allowFontScaling>Expires on</FontText>
+                  <FontText color="textPrimary" size={bodySmall} name="bold" allowFontScaling>
+                    {expiry.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+                  </FontText>
                 </View>
                 <View style={styles.detailItem}>
-                  <FontText color="#8A8A96" size={11} name="regular" style={styles.detailLabel}>Remaining</FontText>
-                  <FontText color="#FFFFFF" size={14} name="bold" style={styles.detailValue}>{daysLeft} {daysLeft === 1 ? 'day' : 'days'}</FontText>
+                  <FontText color="textSecondary" size={caption} allowFontScaling>Remaining</FontText>
+                  <FontText color="textPrimary" size={bodySmall} name="bold" allowFontScaling>
+                    {daysLeft} {daysLeft === 1 ? 'day' : 'days'}
+                  </FontText>
                 </View>
               </View>
-            ) : (
-              <View style={styles.lifetimeRow}>
-                <Icon name="infinite" size={18} color="#FFD700" />
-                <FontText color="#E8D7A6" size={13} name="semibold" style={styles.lifetimeText}>Lifetime access. No renewals, no expiry.</FontText>
-              </View>
-            )}
+            ) : null}
           </View>
 
-          <View style={styles.benefitsCard}>
-            <FontText color="#FFFFFF" size={16} name="bold" style={styles.sectionTitle}>What you unlocked</FontText>
-            {BENEFITS.map((item) => (
-              <View key={item.text} style={styles.benefitRow}>
-                <View style={styles.benefitIconWrap}>
-                  <Icon name={item.icon} size={16} color="#FFD700" />
+          <View style={styles.card}>
+            <FontText accessibilityRole="header" color="textPrimary" size={body} name="bold" allowFontScaling>
+              Your PRO benefits
+            </FontText>
+            {BENEFITS.map(({ icon, text }) => (
+              <View key={text} style={styles.benefitRow}>
+                <View style={styles.benefitIcon}>
+                  <Icon name={icon} size={17} color={Colors.primary} />
                 </View>
-                <FontText color="#D2D2DC" size={14} name="medium" style={styles.benefitText}>{item.text}</FontText>
+                <FontText color="textPrimary" size={bodySmall} style={styles.flexText} allowFontScaling>
+                  {text}
+                </FontText>
               </View>
             ))}
           </View>
 
-          <TouchableOpacity style={styles.outlineButton} onPress={handleManageSubscription}>
-            <FontText color="#D8D8E2" size={14} name="semibold" style={styles.outlineButtonText}>Manage subscription</FontText>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.restoreButton} onPress={handleRestore}>
-            <FontText color="#A7A7B2" size={13} name="semibold" style={styles.restoreText}>Restore purchases</FontText>
-          </TouchableOpacity>
+          <View style={styles.actions}>
+            <TouchableOpacity accessibilityRole="button" style={styles.manageButton} onPress={handleManageSubscription}>
+              <Icon name="card-outline" size={20} color={Colors.textPrimary} />
+              <FontText color="textPrimary" size={bodySmall} name="bold" style={styles.flexText} allowFontScaling>
+                Manage subscription
+              </FontText>
+              <Icon name="chevron-forward" size={18} color={Colors.textSecondary} />
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.restoreButton} onPress={handleRestore}>
+              <FontText color="textSecondary" size={bodySmall} name="semibold" allowFontScaling>
+                Restore purchases
+              </FontText>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
-      </SafeAreaView>
-    </LinearGradient>
+      ) : offeringLoading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+          <FontText color="textSecondary" size={bodySmall} name="semibold" allowFontScaling>
+            Preparing premium plans…
+          </FontText>
+        </View>
+      ) : (
+        <RevenueCatUI.Paywall
+          options={currentOffering ? { offering: currentOffering } : undefined}
+          onPurchaseCompleted={({ customerInfo }) => updateSubscriptionState(customerInfo)}
+          onRestoreCompleted={({ customerInfo }) => updateSubscriptionState(customerInfo)}
+        />
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0B0B0F' },
-  safeArea: { flex: 1 },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  loadingText: { color: '#A7A7B2', fontSize: 14, fontWeight: '600' },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  iconButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-  iconButtonPlaceholder: { width: 40, height: 40 },
-  topBarTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', letterSpacing: 0.3 },
-  featureImage: { width: '100%', height: 180, borderRadius: 24, marginBottom: 16 },
-  activeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  activeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4CAF50' },
-  activeText: { color: '#FFD700', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
-  heroTitle: { color: '#FFFFFF', fontSize: 28, fontWeight: '800' },
-  heroSubtitle: { color: '#A7A7B2', fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 18 },
-  card: { backgroundColor: '#15151C', borderRadius: 22, padding: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', marginBottom: 20 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardLabel: { color: '#8A8A96', fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
-  activeTag: { backgroundColor: '#FFD700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
-  activeTagText: { color: '#0B0B0F', fontSize: 10, fontWeight: '800' },
-  planValue: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', marginTop: 10, marginBottom: 14 },
-  detailsRow: { flexDirection: 'row', gap: 12, backgroundColor: '#1E1E28', borderRadius: 14, padding: 14, marginBottom: 4 },
-  detailItem: { flex: 1, alignItems: 'center' },
-  detailLabel: { color: '#8A8A96', fontSize: 11, marginBottom: 4 },
-  detailValue: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  lifetimeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,215,0,0.08)', borderRadius: 14, padding: 14 },
-  lifetimeText: { color: '#E8D7A6', fontSize: 13, fontWeight: '600' },
-  benefitsCard: { backgroundColor: '#15151C', borderRadius: 22, padding: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', marginBottom: 20 },
-  sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 12 },
-  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-  benefitIconWrap: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,215,0,0.10)', alignItems: 'center', justifyContent: 'center' },
-  benefitText: { color: '#D2D2DC', fontSize: 14, fontWeight: '500', flex: 1 },
-  outlineButton: { borderRadius: 16, paddingVertical: 15, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: '#121218', marginBottom: 12 },
-  outlineButtonText: { color: '#D8D8E2', fontSize: 14, fontWeight: '600' },
-  restoreButton: { alignItems: 'center', paddingVertical: 10 },
-  restoreText: { color: '#A7A7B2', fontSize: 13, textDecorationLine: 'underline', fontWeight: '600' },
+  container: { flex: 1, backgroundColor: Colors.background },
+  header: {
+    minHeight: TouchTarget.min + Spacing.sm * 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: TouchTarget.min + Spacing.lg,
+  },
+  closeButton: {
+    position: 'absolute',
+    right: Spacing.lg,
+    width: TouchTarget.min,
+    height: TouchTarget.min,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.backgroundSecondary,
+    borderColor: Colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md },
+  scrollView: { flex: 1 },
+  scrollContent: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: Layout.maxContentWidth,
+    paddingHorizontal: Layout.screenPadding,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xxl,
+    gap: Spacing.lg,
+  },
+  featureGraphic: {
+    aspectRatio: 1024 / 500,
+    overflow: 'hidden',
+    borderRadius: Radius.xl,
+    backgroundColor: Colors.backgroundSecondary,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  featureImage: { width: '100%', height: '100%' },
+  hero: { gap: Spacing.sm },
+  heroHeading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  heroTitle: { flexShrink: 1 },
+  proIcon: {
+    width: TouchTarget.min,
+    height: TouchTarget.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.backgroundSecondary,
+    borderColor: Colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  card: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    borderRadius: Radius.xl,
+    backgroundColor: Colors.backgroundSecondary,
+    borderColor: Colors.border,
+    borderWidth: 1,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  activeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.full,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+  },
+  planDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.md,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  detailItem: { flex: 1, minWidth: 94, gap: Spacing.xs },
+  flexText: { flex: 1 },
+  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  benefitIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actions: { gap: Spacing.xs },
+  manageButton: {
+    minHeight: TouchTarget.min,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: Radius.lg,
+    borderColor: Colors.border,
+    borderWidth: 1,
+  },
+  restoreButton: {
+    minHeight: TouchTarget.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.sm,
+  },
 });

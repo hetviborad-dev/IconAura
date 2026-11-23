@@ -37,6 +37,7 @@ function App() {
   const isDarkMode = useColorScheme() === 'dark';
   const { isConnected, isChecking, retry } = useNetworkStatus();
   const forceUpdate = useForceUpdate();
+  const [skippedUpdate, setSkippedUpdate] = React.useState(false);
 
   useEffect(() => {
     MobileAds()
@@ -57,7 +58,8 @@ function App() {
           isRetrying={isChecking}
         />
         <ForceUpdateModal
-          visible={forceUpdate.required}
+          visible={forceUpdate.required || (forceUpdate.available && !skippedUpdate)}
+          onSkip={forceUpdate.required ? undefined : () => setSkippedUpdate(true)}
           storeUrl={forceUpdate.storeUrl}
           message={forceUpdate.message}
           latestVersion={forceUpdate.latestVersion}

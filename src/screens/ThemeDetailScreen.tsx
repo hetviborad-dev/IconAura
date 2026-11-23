@@ -1,6 +1,6 @@
 
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -34,10 +34,17 @@ import { useSubscription } from '../context/SubscriptionContext';
 import type { AppId } from '../types/data';
 import { getAllApps } from '../data/apps';
 import { getEnabledIcons } from '../services/local/iconStorage';
-import { setWallpaper } from '../services/wallpaperService';
 import { saveTheme, unsaveTheme, isThemeSaved } from '../services/local/themeStorage';
 import ShortcutIconCapture from '../components/ShortcutIconCapture';
 import { useAppDetection } from '../hooks/useAppDetection';
+import { useRewardedAd } from '../hooks/useRewardedAd';
+import { getThemeIconAccess } from '../services/themeIconAccess';
+import {
+  getIconUnlockKey,
+  isIconUnlocked,
+  loadIconUnlocks,
+  saveIconUnlock,
+} from '../services/local/iconUnlockStorage';
 import {
   createShortcut,
   createSquareWidget,
@@ -47,10 +54,12 @@ import {
 } from '../services/shortcutCreation';
 import { fetchAllInstalledApps } from '../services/appDetection';
 import { getContrastColor } from '../utils/helpers';
+import AdBanner from '../components/AdBanner';
 import AppSelectionRow from '../components/AppSelectionRow';
 import PickerAppIcon from '../components/PickerAppIcon';
 import PrimaryButton from '../components/PrimaryButton';
 import ShapeNameSelectionModal from '../components/ShapeNameSelectionModal';
+import { getWallpaperUnlockKey, loadWallpaperUnlocks } from '../services/local/wallpaperUnlockStorage';
 import WallpaperSelectionModal from '../components/WallpaperSelectionModal';
 import { NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -59,6 +68,10 @@ import FontText from '../components/FontText';
 const { HomeShortcut } = NativeModules;
 
 const SUPPORTED_APPS = getAllApps();
+
+type IconPlacement =
+  | { type: 'bulk'; themeId: string }
+  | { type: 'single'; themeId: string; appId: AppId; packageName: string; unlockKey: string };
 
 type ThemeDetailScreenProps = NativeStackScreenProps<RootStackParamList, 'ThemeDetail'>;
 
@@ -69,7 +82,31 @@ export default function ThemeDetailScreen({
   const isDarkMode = useColorScheme() === 'dark';
   const insets = useSafeAreaInsets();
   const { theme } = route.params;
-  const { isPremium } = useSubscription();
+  const { isPremium, loading: subscriptionLoading } = useSubscription();
+  const iconAccess = getThemeIconAccess(theme.isPremium, isPremium, subscriptionLoading);
+  const showRewardedAd = useRewardedAd();
+  const [unlockedIcons, setUnlockedIcons] = useState<Set<string>>(new Set());
+  const [pendingUnlock, setPendingUnlock] = useState<string | null>(null);
+  const unlocking = React.useRef(false);
+  const mounted = React.useRef(false);
+  const access = React.useRef({ themeId: theme.id, iconAccess });
+
+  useLayoutEffect(() => {
+    access.current = { themeId: theme.id, iconAccess };
+  }, [theme.id, iconAccess]);
+
+  useEffect(() => {
+    mounted.current = true;
+    loadIconUnlocks().then(keys => {
+      if (mounted.current) {
+        setUnlockedIcons(previous => new Set([...previous, ...keys]));
+      }
+    }).catch(error => console.warn('Could not load rewarded icon unlocks:', error));
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [enabledIcons, setEnabledIcons] = useState<Set<AppId>>(new Set());
   const { appStatus, loading } = useAppDetection();
   const [isSaved, setIsSaved] = useState(false);
@@ -114,6 +151,7 @@ export default function ThemeDetailScreen({
   const [allInstalledApps, setAllInstalledApps] = useState<any[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isShapePickerVisible, setIsShapePickerVisible] = useState(false);
+  const [placement, setPlacement] = useState<IconPlacement | null>(null);
   const [showRoundShortcutBadge, setShowRoundShortcutBadge] = useState(true);
   const [selectedShape, setSelectedShape] = useState<'round' | 'square' | undefined>(undefined);
   const [isNamePickerVisible, setIsNamePickerVisible] = useState(false);
@@ -124,6 +162,16 @@ export default function ThemeDetailScreen({
   const [selectedWallpaperUrl, setSelectedWallpaperUrl] = useState<
     string | null
   >(null);
+  const [unlockedWallpapers, setUnlockedWallpapers] = useState<Set<string>>(new Set());
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      loadWallpaperUnlocks().then(keys => {
+        if (active) setUnlockedWallpapers(previous => new Set([...previous, ...keys]));
+      }).catch(error => console.warn('Could not load wallpaper unlocks:', error));
+      return () => { active = false; };
+    }, []),
+  );
   const confirmationTimers = React.useRef<
     Record<string, ReturnType<typeof setTimeout>>
   >({});
@@ -280,84 +328,105 @@ export default function ThemeDetailScreen({
   const textColor = Colors.textPrimary;
   const secondaryTextColor = Colors.textSecondary;
 
-  const handleCreateShortcut = async (
-    appId: string,
-    appName: string,
-    packageName: string,
-    color: string = 'white',
-  ) => {
-    try {
+  const openShapePicker = async (nextPlacement: IconPlacement) => {
+    const hasTransparentBadge = await usesTransparentShortcutBadge().catch(() => false);
+    const current = access.current;
+    if (
+      !mounted.current ||
+      !navigation.isFocused() ||
+      current.themeId !== nextPlacement.themeId ||
+      current.iconAccess !== (nextPlacement.type === 'bulk' ? 'subscription' : 'rewarded')
+    ) return;
 
-      let targetPackageName = packageName;
-      const mappedId = appMappings[appId as AppId];
-
-      if (mappedId) {
-        const mappedApp = SUPPORTED_APPS.find(a => a.id === mappedId);
-        targetPackageName = mappedApp ? mappedApp.packageName : mappedId;
-      } else {
-      }
-
-      const hasName = !!appName?.trim();
-      const colorSuffix = color && color.trim() ? color.trim().toLowerCase() : 'none';
-      const shortcutId = `${generateShortcutId(packageName, theme.id)}_${hasName ? 'named' : 'unnamed'}_${colorSuffix}`;
-      setCapturingAppId(appId as AppId);
-
-      let attempts = 0;
-      while (!captureIcons.current[appId as AppId] && attempts < 20) {
-        await new Promise(resolve => setTimeout(resolve, 50));
-        attempts++;
-      }
-
-      const captureFn = captureIcons.current[appId as AppId];
-      if (!captureFn) throw new Error('Capture function not ready');
-
-      
-      await new Promise(resolve => setTimeout(resolve, 100));
-      const iconPngBase64 = await captureFn();
-      if (!iconPngBase64) throw new Error('Could not capture icon');
-
-      const result = await createShortcut({
-        appPackageName: targetPackageName,
-        shortcutId,
-        label: appName,
-        iconColor: theme.icon.value,
-        backgroundColor: theme.background.value,
-        iconPngBase64,
-        themeId: theme.id,
-        labelColor: color,
-        isPro: theme.isPremium,
-      });
-
-      if (result.success) {
-        confirmationTimers.current[appId] = setTimeout(() => {
-          delete confirmationTimers.current[appId];
-        }, 15000);
-      } else {
-        console.error(`[Shortcut] Failed to create shortcut for ${appId}`);
-      }
-    } catch (err) {
-      console.error(`[Shortcut] Error creating shortcut for ${appId}:`, err);
-    } finally {
-      setCapturingAppId(undefined);
-    }
+    setShowRoundShortcutBadge(!hasTransparentBadge);
+    setPlacement(nextPlacement);
+    setIsShapePickerVisible(true);
   };
 
-  const handleSetIcons = async () => {
-    if (theme.isPremium && !isPremium) {
+  const handleSetIcons = () => {
+    if (iconAccess === 'loading' || unlocking.current) return;
+    if (iconAccess !== 'subscription') {
       navigation.navigate('Premium');
       return;
     }
-    const appsToApply = SUPPORTED_APPS.filter(app => selectedApps.has(app.id));
-    if (appsToApply.length === 0) {
+    if (!SUPPORTED_APPS.some(app => selectedApps.has(app.id))) {
       Alert.alert(
         'No apps selected',
         'Please select at least one app to apply the theme.',
       );
       return;
     }
-    const hasTransparentBadge = await usesTransparentShortcutBadge().catch(() => false);
-    setShowRoundShortcutBadge(!hasTransparentBadge);
-    setIsShapePickerVisible(true);
+    openShapePicker({ type: 'bulk', themeId: theme.id });
+  };
+
+  const handleIndividualIcon = async (appId: AppId, packageName?: string) => {
+    if (iconAccess !== 'rewarded' || unlocking.current || isApplyingIcons) return;
+    if (!packageName) {
+      handleOpenPicker(appId);
+      return;
+    }
+
+    const unlockKey = getIconUnlockKey(theme.id, appId, packageName);
+    const nextPlacement: IconPlacement = { type: 'single', themeId: theme.id, appId, packageName, unlockKey };
+    if (unlockedIcons.has(unlockKey)) {
+      openShapePicker(nextPlacement);
+      return;
+    }
+
+    unlocking.current = true;
+    setPendingUnlock(unlockKey);
+    try {
+      if (await isIconUnlocked(unlockKey)) {
+        if (mounted.current) {
+          setUnlockedIcons(previous => new Set(previous).add(unlockKey));
+          openShapePicker(nextPlacement);
+        }
+        return;
+      }
+
+      if (
+        !mounted.current ||
+        !navigation.isFocused() ||
+        access.current.themeId !== theme.id ||
+        access.current.iconAccess !== 'rewarded'
+      ) return;
+
+      let saved: Promise<boolean> | undefined;
+      const outcome = await showRewardedAd(() => {
+        saved = saveIconUnlock(unlockKey).then(
+          () => true,
+          error => {
+            console.warn('Could not save rewarded icon unlock:', error);
+            return false;
+          },
+        );
+      });
+      const persisted = await saved;
+      if (!mounted.current) return;
+
+      const showFeedback = access.current.themeId === theme.id &&
+        access.current.iconAccess === 'rewarded' && navigation.isFocused();
+      if (outcome === 'earned') {
+        setUnlockedIcons(previous => new Set(previous).add(unlockKey));
+        if (!persisted && showFeedback) {
+          Alert.alert('Icon unlocked', 'This unlock is available for this visit. It could not be saved on this device.', [
+            { text: 'OK', onPress: () => openShapePicker(nextPlacement) },
+          ]);
+        } else if (showFeedback) {
+          await openShapePicker(nextPlacement);
+        }
+      } else if (outcome === 'unavailable' && showFeedback) {
+        Alert.alert('Video unavailable', 'Please try again in a moment.');
+      }
+    } catch (error) {
+      console.warn('Could not check the rewarded icon unlock:', error);
+      if (mounted.current && navigation.isFocused() && access.current.themeId === theme.id) {
+        Alert.alert('Could not check icon access', 'Please try again in a moment.');
+      }
+    } finally {
+      unlocking.current = false;
+      if (mounted.current) setPendingUnlock(null);
+    }
   };
 
   const handleShapeSelection = (shape: 'round' | 'square') => {
@@ -366,68 +435,125 @@ export default function ThemeDetailScreen({
     setIsNamePickerVisible(true);
   };
 
-  const finalApplyTheme = async (withName: boolean, color: string = 'white') => {
-    if (!selectedShape) return;
+  const cancelPlacement = () => {
+    setIsShapePickerVisible(false);
+    setIsNamePickerVisible(false);
+    setSelectedShape(undefined);
+    setPlacement(null);
+  };
+
+  const captureIcon = async (appId: AppId) => {
+    delete captureIcons.current[appId];
+    setCapturingAppId(appId);
+
+    let attempts = 0;
+    while (!captureIcons.current[appId] && attempts < 20) {
+      await new Promise<void>(resolve => setTimeout(resolve, 50));
+      attempts++;
+    }
+    const capture = captureIcons.current[appId];
+    if (!capture) throw new Error('Capture function not ready');
+
+    await new Promise<void>(resolve => setTimeout(resolve, 100));
+    const png = await capture();
+    if (!png) throw new Error('Could not capture icon');
+    return png;
+  };
+
+  const finalApplyTheme = async (withName: boolean, color: string) => {
     try {
-      const appsToApply = SUPPORTED_APPS.filter(app => selectedApps.has(app.id));
+      if (!placement || !selectedShape) return;
+
+      const isSingle = placement.type === 'single';
+      const canApply = () => {
+        const current = access.current;
+        return mounted.current &&
+          navigation.isFocused() &&
+          current.themeId === placement.themeId &&
+          (placement.type === 'single'
+            ? current.iconAccess === 'rewarded' && unlockedIcons.has(placement.unlockKey)
+            : current.iconAccess === 'subscription');
+      };
+      const appsToApply = SUPPORTED_APPS.filter(app =>
+        placement.type === 'single' ? app.id === placement.appId : selectedApps.has(app.id),
+      );
+      let requested = 0;
+      let placementError: string | undefined;
 
       for (const app of appsToApply) {
-        const pkgName = appStatus[app.id]?.packageName || app.packageName;
-        const label = withName ? app.name : '';
+        if (!canApply()) break;
 
-        if (selectedShape === 'round') {
-          await handleCreateShortcut(app.id, label, pkgName, color);
-        } else {
-          try {
+        try {
+          const defaultPackage = appStatus[app.id]?.packageName || app.packageName;
+          const mappedId = appMappings[app.id];
+          const appPackageName = placement.type === 'single'
+            ? placement.packageName
+            : selectedShape === 'round' && mappedId
+              ? SUPPORTED_APPS.find(candidate => candidate.id === mappedId)?.packageName || mappedId
+              : defaultPackage;
+          const shortcutBaseId = placement.type === 'single'
+            ? `rewarded_${encodeURIComponent(placement.unlockKey)}`
+            : generateShortcutId(defaultPackage, theme.id);
+          const iconPngBase64 = await captureIcon(app.id);
+          if (!canApply()) break;
 
-            setCapturingAppId(app.id);
-            let attempts = 0;
-            while (!captureIcons.current[app.id] && attempts < 20) {
-              await new Promise(resolve => setTimeout(resolve, 50));
-              attempts++;
+          const config = {
+            appPackageName,
+            shortcutId: shortcutBaseId,
+            label: withName ? app.name : '',
+            iconColor: theme.icon.value,
+            backgroundColor: theme.background.value,
+            iconPngBase64,
+            themeId: theme.id,
+            isPro: !isSingle && theme.isPremium,
+          };
+
+          const colorSuffix = color.trim().toLowerCase() || 'none';
+          const result = selectedShape === 'round'
+            ? await createShortcut({
+                ...config,
+                shortcutId: `${shortcutBaseId}_${withName ? 'named' : 'unnamed'}_${colorSuffix}`,
+                labelColor: color,
+              })
+            : await createSquareWidget({
+                ...config,
+                showLabel: withName,
+                labelColor: withName
+                  ? color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : color || getContrastColor(theme.background.value)
+                  : '#FFFFFF',
+              });
+
+          if (result.success) {
+            requested++;
+            if (selectedShape === 'round' && !isSingle) {
+              confirmationTimers.current[app.id] = setTimeout(() => {
+                delete confirmationTimers.current[app.id];
+              }, 15000);
             }
-            const captureFn = captureIcons.current[app.id];
-            if (!captureFn) throw new Error('Capture function not ready');
-
-            await new Promise(resolve => setTimeout(resolve, 100));
-            const iconPngBase64 = await captureFn();
-            if (!iconPngBase64) throw new Error('Could not capture icon');
-
-            const shortcutId = generateShortcutId(pkgName, theme.id);
-
-            const result = await createSquareWidget({
-              appPackageName: pkgName,
-              shortcutId,
-              label,
-              iconColor: theme.icon.value,
-              backgroundColor: theme.background.value,
-              iconPngBase64,
-              themeId: theme.id,
-              showLabel: withName,
-              isPro: theme.isPremium,
-              labelColor: withName
-                ? (color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : (color || getContrastColor(theme.background.value)))
-                : '#FFFFFF',
-            });
-
-            if (!result.success) {
-              console.error(`[Square] Failed to create widget for ${app.id}: ${result.message}`);
-            }
-          } catch (err) {
-            console.error(`[Square] Error applying widget for ${app.id}:`, err);
-          } finally {
-            setCapturingAppId(undefined);
+          } else {
+            placementError = result.message;
           }
+        } catch (error) {
+          console.error(`Could not place icon for ${app.id}:`, error);
+        } finally {
+          setCapturingAppId(undefined);
         }
       }
-      showToast(`Theme applied as ${selectedShape} ${withName ? 'with' : 'without'} names!`);
-    } catch (err) {
-      console.error(`Error applying theme with shape ${selectedShape}:`, err);
-      Alert.alert('Error', 'An unexpected error occurred while applying the theme.');
+
+      if (!mounted.current || !navigation.isFocused() || access.current.themeId !== placement.themeId) return;
+      if (requested > 0) {
+        showToast(isSingle ? 'Confirm placement on your home screen' : `Theme applied as ${selectedShape} ${withName ? 'with' : 'without'} names!`);
+      } else if (canApply()) {
+        Alert.alert('Could not add icons', placementError || 'Please try again.');
+      } else if (
+        access.current.iconAccess === 'locked' ||
+        (!isSingle && access.current.iconAccess === 'rewarded')
+      ) {
+        navigation.navigate('Premium');
+      }
     } finally {
       setIsApplyingIcons(false);
-      setIsNamePickerVisible(false);
-      setSelectedShape(undefined);
+      cancelPlacement();
     }
   };
 
@@ -524,10 +650,10 @@ export default function ThemeDetailScreen({
           />
         </View>
 
-        <View style={[styles.fixedHeader, { position: 'relative', overflow: 'hidden', minHeight: insets.top + 110, backgroundColor: theme.icon.value }]}>
+        <View style={[styles.fixedHeader, { position: 'relative', overflow: 'hidden', minHeight: insets.top, backgroundColor: theme.icon.value }]}>
           {headerImage && (
             <Image
-              source={{ uri: headerImage }}
+              source={{ uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1795249878/59d85fdf5cd9aea7802a4b926ed2dd2b.jpg' }}
               style={[StyleSheet.absoluteFill]}
               resizeMode="cover"
             />
@@ -587,6 +713,10 @@ export default function ThemeDetailScreen({
             >
               {theme.wallpapers.map((asset, index) => {
                 const url = typeof asset === 'string' ? asset : asset.url;
+                const isUnlocked = unlockedWallpapers.has(getWallpaperUnlockKey(theme.id, url));
+                const badge = theme.isPremium
+                  ? isPremium ? null : 'PRO'
+                  : isPremium || isUnlocked ? 'Free' : 'Unlock';
                 return (
                 <TouchableOpacity
                   key={index}
@@ -599,10 +729,10 @@ export default function ThemeDetailScreen({
                     style={styles.wallpaperImageThumbnail}
                     resizeMode="cover"
                   />
-                  {theme.isPremium && !isPremium && (
+                  {badge && (
                     <View style={styles.wallpaperLockBadge}>
-                      <Ionicons name="lock-closed" size={8} color="white" />
-                      <FontText color="#FFFFFF" size={10} name="bold" style={styles.uppercaseText}>PRO</FontText>
+                      {badge !== 'Free' && <Ionicons name="lock-closed" size={8} color="white" />}
+                      <FontText color="#FFFFFF" size={10} name="bold" style={styles.uppercaseText}>{badge}</FontText>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -611,6 +741,7 @@ export default function ThemeDetailScreen({
             </ScrollView>
           </View>
         )}
+        <AdBanner />
         <View style={styles.sectionHeader}>
           <FontText color={textColor} size={Typography.sizes.h3} name="semibold">
             Choose icons
@@ -664,8 +795,12 @@ export default function ThemeDetailScreen({
                 const isMappedSelected = mappedId
                   ? selectedApps.has(mappedId)
                   : false;
-                const disabled =
-                  !isInstalled && (!mappedId || !isMappedSelected);
+                const disabled = !isInstalled && (!mappedId || !isMappedSelected);
+                const targetPackage = mappedId || (isInstalled
+                  ? appStatus[app.id]?.packageName || app.packageName
+                  : undefined);
+                const unlockKey = targetPackage && getIconUnlockKey(theme.id, app.id, targetPackage);
+                const isUnlocked = !!unlockKey && unlockedIcons.has(unlockKey);
 
                 return (
                   <AppSelectionRow
@@ -681,9 +816,22 @@ export default function ThemeDetailScreen({
                           app.packageName
                       ]
                     }
-                    onPlusPress={() => handleOpenPicker(app.id)}
-                    disabled={disabled}
+                    onPlusPress={iconAccess === 'locked' ? undefined : () => handleOpenPicker(app.id)}
+                    disabled={isPremium && disabled}
                     isDarkMode={isDarkMode}
+                    showSelection={iconAccess === 'subscription'}
+                    individualAction={iconAccess === 'locked' ? {
+                      label: 'Get PRO',
+                      onPress: () => navigation.navigate('Premium'),
+                      disabled: false,
+                      loading: false,
+                    } : iconAccess === 'rewarded' ? {
+                      label: !targetPackage ? 'Choose app' : isUnlocked ? 'Apply' : 'Unlock',
+                      onPress: () => handleIndividualIcon(app.id, targetPackage),
+                      disabled: pendingUnlock !== null || isApplyingIcons,
+                      loading: (pendingUnlock !== null && pendingUnlock === unlockKey) ||
+                        (isApplyingIcons && placement?.type === 'single' && placement.unlockKey === unlockKey),
+                    } : undefined}
                   />
                 );
               })
@@ -692,20 +840,23 @@ export default function ThemeDetailScreen({
         </ScrollView>
 
         <View style={styles.footer}>
-          <View style={styles.selectedCountBlock}>
-            <FontText color={textColor} size={Typography.sizes.h2} name="bold" style={styles.selectedCountNumber}>
-              {selectedApps.size}
-            </FontText>
-            <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="medium" style={styles.selectedCountLabel}>
-              Selected
-            </FontText>
-          </View>
+          {!subscriptionLoading && isPremium && (
+            <View style={styles.selectedCountBlock}>
+              <FontText color={textColor} size={Typography.sizes.h2} name="bold" style={styles.selectedCountNumber}>
+                {selectedApps.size}
+              </FontText>
+              <FontText color={secondaryTextColor} size={Typography.sizes.caption} name="medium" style={styles.selectedCountLabel}>
+                Selected
+              </FontText>
+            </View>
+          )}
           <PrimaryButton
             title="Set Icons"
             onPress={handleSetIcons}
             style={styles.applyButton}
-            loading={isApplyingIcons}
-            icon={theme.isPremium && !isPremium ? { name: 'lock-closed' } : undefined}
+            disabled={pendingUnlock !== null}
+            loading={subscriptionLoading || (isApplyingIcons && placement?.type === 'bulk')}
+            icon={!isPremium ? { name: 'lock-closed' } : undefined}
           />
         </View>
       </>
@@ -718,29 +869,15 @@ export default function ThemeDetailScreen({
 
       {selectedWallpaperUrl && (
         <WallpaperSelectionModal
-          visible={!!selectedWallpaperUrl}
+          key={`${theme.id}:${selectedWallpaperUrl}`}
           wallpaperUrl={selectedWallpaperUrl}
+          themeId={theme.id}
           isPremiumTheme={theme.isPremium}
-          isUserPremium={isPremium}
+          onUnlocked={key => setUnlockedWallpapers(previous => new Set(previous).add(key))}
           onClose={() => setSelectedWallpaperUrl(null)}
-          onApply={async target => {
-            if (theme.isPremium && !isPremium) {
-              navigation.navigate('Premium');
-              return;
-            }
-            const result = await setWallpaper(selectedWallpaperUrl!, target, theme.isPremium);
-            if (result.success) {
-              Alert.alert('Success', `Wallpaper applied to ${target} screen!`);
-            } else {
-              Alert.alert('Error', result.error || 'Failed to apply wallpaper');
-            }
+          onUpgrade={() => {
             setSelectedWallpaperUrl(null);
-          }}
-          showApplyTheme={false}
-          onApplyTheme={() => {
-            setSelectedWallpaperUrl(null);
-            
-            Alert.alert('Theme', 'This theme is already selected!');
+            navigation.navigate('Premium');
           }}
         />
       )}
@@ -748,10 +885,7 @@ export default function ThemeDetailScreen({
       <ShapeNameSelectionModal
         visible={isNamePickerVisible}
         isDarkMode={isDarkMode}
-        onClose={() => {
-          setIsNamePickerVisible(false);
-          setSelectedShape(undefined);
-        }}
+        onClose={cancelPlacement}
         onSelect={(withName, color) => {
           setIsApplyingIcons(true);
           setIsNamePickerVisible(false);
@@ -762,15 +896,17 @@ export default function ThemeDetailScreen({
         }}
       />
 
-      <Modal visible={isShapePickerVisible} transparent animationType="fade">
+      <Modal visible={isShapePickerVisible} onRequestClose={cancelPlacement} transparent animationType="fade">
         <View style={[styles.modalOverlay, styles.justifyCenter, styles.alignCenter]}>
           <View style={styles.modalContentShapePicker}>
             <FontText color={textColor} size={Typography.sizes.h3} name="bold" style={styles.textAlignCenter}>
               Which style do you want to set?
             </FontText>
-            <FontText color={secondaryTextColor} size={Typography.sizes.bodySmall} name="regular" style={styles.textCenterMb24}>
-              You can add both at once.
-            </FontText>
+            {placement?.type === 'bulk' && (
+              <FontText color={secondaryTextColor} size={Typography.sizes.bodySmall} name="regular" style={styles.textCenterMb24}>
+                You can add both at once.
+              </FontText>
+            )}
 
             <View style={styles.shapeOptionsRow}>
               <TouchableOpacity
@@ -831,7 +967,7 @@ export default function ThemeDetailScreen({
 
             <TouchableOpacity
               style={styles.closeShapePicker}
-              onPress={() => setIsShapePickerVisible(false)}
+              onPress={cancelPlacement}
             >
               <FontText color={secondaryTextColor} size={Typography.sizes.caption} style={styles.mt10}>Cancel</FontText>
             </TouchableOpacity>
@@ -919,11 +1055,13 @@ export default function ThemeDetailScreen({
                               ...prev,
                               [proxyAppId]: selectedAppId,
                             }));
-                            setSelectedApps(prev => {
-                              const next = new Set(prev);
-                              next.add(selectedAppId);
-                              return next;
-                            });
+                            if (isPremium) {
+                              setSelectedApps(prev => {
+                                const next = new Set(prev);
+                                next.add(selectedAppId);
+                                return next;
+                              });
+                            }
                           }
                           setIsPickerVisible(false);
                         }}

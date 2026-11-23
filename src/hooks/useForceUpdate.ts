@@ -19,6 +19,7 @@ export function useForceUpdate() {
 
   return {
     checked,
+    available: Boolean(result?.available),
     required: Boolean(result?.required),
     storeUrl: result?.storeUrl ?? null,
     message: result?.message ?? null,

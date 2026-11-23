@@ -7,6 +7,7 @@ export interface VersionCheckResult {
   currentVersion: string;
   latestVersion: string;
   minVersion: string;
+  available: boolean;
   required: boolean;
   storeUrl: string | null;
   message: string | null;
@@ -49,6 +50,7 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
         currentVersion,
         latestVersion: currentVersion,
         minVersion: currentVersion,
+        available: false,
         required: false,
         storeUrl: null,
         message: null,
@@ -62,13 +64,16 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
     const belowLatest = compareVersions(currentVersion, latestVersion) < 0;
     const forceUpdate = Boolean(data.force_update);
 
+    const required = belowMin || (belowLatest && forceUpdate);
+
     return {
       currentVersion,
       latestVersion,
       minVersion,
-      required: belowMin || (belowLatest && forceUpdate),
+      available: belowLatest || required,
+      required,
       storeUrl: data.store_url ?? null,
-      message: data.message ?? 'A new version is available. Please update to continue.',
+      message: data.message ?? null,
       error: null,
     };
   } catch (err) {
@@ -76,6 +81,7 @@ export async function checkForAppUpdate(): Promise<VersionCheckResult> {
       currentVersion,
       latestVersion: currentVersion,
       minVersion: currentVersion,
+      available: false,
       required: false,
       storeUrl: null,
       message: null,

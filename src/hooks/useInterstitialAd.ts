@@ -1,45 +1,25 @@
-import { useEffect, useState } from 'react';
-import { InterstitialAd, AdEventType } from 'react-native-google-mobile-ads';
+import { useEffect } from 'react';
+import { useInterstitialAd as useGoogleInterstitialAd } from 'react-native-google-mobile-ads';
 import { currentAdIds } from '../constants/ads';
 
-export function useInterstitialAd() {
-  const [loaded, setLoaded] = useState(false);
-  const [ad, setAd] = useState<InterstitialAd | null>(null);
+export function useInterstitialAd(enabled: boolean) {
+  const { status, load, show } = useGoogleInterstitialAd({
+    adUnitId: enabled ? currentAdIds.interstitial : null,
+  });
 
   useEffect(() => {
-    
-    const interstitial = InterstitialAd.createForAdRequest(currentAdIds.interstitial);
-
-    interstitial.addAdEventListener(AdEventType.LOADED, () => {
-      setLoaded(true);
-    });
-
-    interstitial.addAdEventListener(AdEventType.CLOSED, () => {
-      setLoaded(false);
-      
-      interstitial.load();
-    });
-
-    interstitial.addAdEventListener(AdEventType.ERROR, (error) => {
-      console.error('Interstitial Ad Error:', error);
-      setLoaded(false);
-    });
-
-    setAd(interstitial);
-    interstitial.load();
-
-    return () => {
-      interstitial.removeAllListeners();
-    };
-  }, []);
+    if (enabled && status === 'closed') load();
+  }, [enabled, status, load]);
 
   const showAd = () => {
-    if (loaded && ad) {
-      ad.show();
-    } else {
-      ad?.load();
+    if (!enabled) return;
+
+    if (status === 'loaded') {
+      show();
+    } else if (status === 'idle' || status === 'no-fill' || status === 'error') {
+      load();
     }
   };
 
-  return { showAd, loaded };
+  return { showAd };
 }

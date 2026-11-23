@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -6,25 +6,28 @@ import {
   Dimensions,
   ActivityIndicator,
   TouchableOpacity,
-  Alert,
   Animated,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Colors, Spacing } from '../constants/design';
+import { Colors, Radius, Spacing, Typography } from '../constants/design';
 import { ThemeDefinition } from '../types/data';
 import { useSubscription } from '../context/SubscriptionContext';
 import { fetchPublicThemes } from '../services/themeService';
 import ThemePreviewCard from '../components/ThemePreviewCard';
 import WallpaperSelectionModal from '../components/WallpaperSelectionModal';
-import { setWallpaper } from '../services/wallpaperService';
 import { saveTheme, unsaveTheme, getSavedThemes } from '../services/local/themeStorage';
 import { useInterstitialAd } from '../hooks/useInterstitialAd';
 import Icon from 'react-native-vector-icons/Ionicons';
 import Skeleton from '../components/Skeleton';
 import FontText from '../components/FontText';
+import PrimaryButton from '../components/PrimaryButton';
 
 const { height } = Dimensions.get('window');
+const FREE_THEME_LIMIT = 10;
+const SWIPES_PER_AD = 2;
 
 const ExploreFooter = ({ loadingMore }: { loadingMore: boolean }) => (
   loadingMore ? (
@@ -33,6 +36,23 @@ const ExploreFooter = ({ loadingMore }: { loadingMore: boolean }) => (
     </View>
   ) : null
 );
+
+function ExploreProPage({ onUpgrade }: { onUpgrade: () => void }) {
+  return (
+    <View style={styles.proPage}>
+      <View style={styles.proPageBadge}>
+        <Icon name="lock-closed" size={32} color={Colors.primary} />
+      </View>
+      <FontText accessibilityRole="header" color={Colors.textPrimary} size={Typography.sizes.h2} name="bold" style={styles.proPageText}>
+        See all themes with PRO
+      </FontText>
+      <FontText color={Colors.textSecondary} size={Typography.sizes.body} style={styles.proPageText}>
+        You’ve reached the end of the 10-theme preview.
+      </FontText>
+      <PrimaryButton title="Buy PRO" onPress={onUpgrade} fullWidth style={styles.proPageButton} />
+    </View>
+  );
+}
 
 function LoadingSkeleton() {
   return (
@@ -61,17 +81,42 @@ function LoadingSkeleton() {
 
 export default function ThemeExploreScreen() {
   const navigation = useNavigation<any>();
-  const { isPremium } = useSubscription();
+  const { isPremium, loading: subscriptionLoading } = useSubscription();
+  const isFocused = useIsFocused();
   const [themes, setThemes] = useState<ThemeDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [currentThemeIndex, setCurrentThemeIndex] = useState(0);
-  const [modalVisible, setModalVisible] = useState(false);
+  const [selectedWallpaper, setSelectedWallpaper] = useState<{
+    theme: ThemeDefinition;
+    url: string;
+  } | null>(null);
   const [savedThemeIds, setSavedThemeIds] = useState<Set<string>>(new Set());
-  const lastAdIndex = useRef<number>(-1);
-  const { showAd } = useInterstitialAd();
+  const swipeStartIndex = useRef<number | null>(null);
+  const furthestThemeIndex = useRef(0);
+  const forwardSwipes = useRef(0);
+  const adsEnabled = isFocused && !subscriptionLoading && !isPremium;
+  const { showAd } = useInterstitialAd(adsEnabled);
+
+  const visibleThemes = useMemo(
+    () => isPremium ? themes : themes.slice(0, FREE_THEME_LIMIT),
+    [isPremium, themes],
+  );
+  const showProPage = !subscriptionLoading && !isPremium &&
+    visibleThemes.length === FREE_THEME_LIMIT && (themes.length > FREE_THEME_LIMIT || hasMore);
+  const lastPageIndex = Math.max(0, visibleThemes.length - (showProPage ? 0 : 1));
+  const currentTheme = visibleThemes[currentThemeIndex];
+  const isSaved = currentTheme ? savedThemeIds.has(currentTheme.id) : false;
+
+  useEffect(() => {
+    setCurrentThemeIndex(previous => Math.min(previous, lastPageIndex));
+  }, [lastPageIndex]);
+
+  useEffect(() => {
+    swipeStartIndex.current = null;
+  }, [adsEnabled]);
 
   const [showScrollHint, setShowScrollHint] = useState(false);
   const scrollHintOpacity = useRef(new Animated.Value(0)).current;
@@ -174,7 +219,7 @@ export default function ThemeExploreScreen() {
   }, [loading]);
 
   const handleLoadMore = async () => {
-    if (!hasMore || loadingMore) return;
+    if (subscriptionLoading || !isPremium || !hasMore || loadingMore) return;
 
     setLoadingMore(true);
     try {
@@ -245,25 +290,39 @@ export default function ThemeExploreScreen() {
     });
   };
 
-  const handleScroll = (event: any) => {
-    const offsetY = event.nativeEvent.contentOffset.y;
-    if (showScrollHint && offsetY > 20) {
-      dismissScrollHint();
-    }
-    const index = Math.round(offsetY / height);
-    if (index !== currentThemeIndex && index >= 0 && index < themes.length) {
-      setCurrentThemeIndex(index);
+  const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offsetY = nativeEvent.contentOffset.y;
+    if (showScrollHint && offsetY > 20) dismissScrollHint();
 
-      
-      if (index > 0 && index % 5 === 0 && index !== lastAdIndex.current && !isPremium) {
-        showAd();
-        lastAdIndex.current = index;
-      }
+    const index = Math.max(0, Math.min(lastPageIndex, Math.round(offsetY / height)));
+    if (index !== currentThemeIndex) setCurrentThemeIndex(index);
+  };
+
+  const handlePageSettled = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const startIndex = swipeStartIndex.current;
+    if (startIndex === null) return;
+    swipeStartIndex.current = null;
+
+    const index = Math.round(nativeEvent.contentOffset.y / height);
+    if (!adsEnabled || selectedWallpaper || !visibleThemes[index] ||
+      index <= startIndex || index <= furthestThemeIndex.current) return;
+
+    furthestThemeIndex.current = index;
+    forwardSwipes.current += 1;
+    if (forwardSwipes.current % SWIPES_PER_AD === 0) showAd();
+  };
+
+  const handleScrollEndDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, targetContentOffset, velocity } = event.nativeEvent;
+    const atPageBoundary = Math.abs(contentOffset.y - Math.round(contentOffset.y / height) * height) < 1;
+    const targetY = targetContentOffset?.y ?? contentOffset.y;
+    if (atPageBoundary && Math.abs(targetY - contentOffset.y) < 1 && Math.abs(velocity?.y ?? 0) < 0.01) {
+      handlePageSettled(event);
     }
   };
 
   const handleToggleSave = async () => {
-    const theme = themes[currentThemeIndex];
+    const theme = currentTheme;
     if (!theme) return;
 
     const isCurrentlySaved = savedThemeIds.has(theme.id);
@@ -284,39 +343,12 @@ export default function ThemeExploreScreen() {
     }
   };
 
-  const handleApplyWallpaper = async (target: 'home' | 'lock' | 'both') => {
-    if (!isPremium) {
-      navigation.navigate('Premium');
-      return;
-    }
-    const theme = themes[currentThemeIndex];
-    const wallpaperUrl = (theme.wallpapers && theme.wallpapers.length > 0)
-      ? (typeof theme.wallpapers[0] === 'string' ? theme.wallpapers[0] : theme.wallpapers[0].url)
-      : '';
-
-    if (!wallpaperUrl) {
-      Alert.alert('Error', 'No wallpaper available for this theme');
-      return;
-    }
-
-    const result = await setWallpaper(wallpaperUrl, target, theme.isPremium);
-    if (result.success) {
-      Alert.alert('Success', `Wallpaper applied to ${target} screen!`);
-    } else {
-      Alert.alert('Error', result.error || 'Failed to apply wallpaper');
-    }
-    setModalVisible(false);
-  };
-
-  const handleNavigateToDetail = () => {
-    const theme = themes[currentThemeIndex];
-    if (!theme) return;
+  const handleNavigateToDetail = (theme: ThemeDefinition) => {
+    setSelectedWallpaper(null);
     if (theme.isPremium && !isPremium) {
-      setModalVisible(false);
       navigation.navigate('Premium');
       return;
     }
-    setModalVisible(false);
     navigation.navigate('ThemeDetail', { theme });
   };
 
@@ -324,14 +356,15 @@ export default function ThemeExploreScreen() {
     return <LoadingSkeleton />;
   }
 
-  const currentTheme = themes[currentThemeIndex];
-  const isSaved = currentTheme ? savedThemeIds.has(currentTheme.id) : false;
-
   return (
     <View style={styles.container}>
       <FlatList
-        data={themes}
+        data={visibleThemes}
         keyExtractor={(item) => item.id}
+        getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
+        initialNumToRender={2}
+        maxToRenderPerBatch={3}
+        windowSize={5}
         renderItem={({ item }) => (
           <ThemePreviewCard
             theme={item}
@@ -345,13 +378,22 @@ export default function ThemeExploreScreen() {
         pagingEnabled
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
+        onScrollBeginDrag={({ nativeEvent }) => {
+          swipeStartIndex.current = Math.round(nativeEvent.contentOffset.y / height);
+        }}
+        onScrollEndDrag={handleScrollEndDrag}
+        onMomentumScrollEnd={handlePageSettled}
         scrollEventThrottle={16}
         snapToInterval={height}
         snapToAlignment="start"
         decelerationRate="fast"
-        onEndReached={handleLoadMore}
+        disableIntervalMomentum={!isPremium}
+        onEndReached={isPremium && !subscriptionLoading ? handleLoadMore : undefined}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={<ExploreFooter loadingMore={loadingMore} />}
+        ListFooterComponent={showProPage
+          ? <ExploreProPage onUpgrade={() => navigation.navigate('Premium')} />
+          : <ExploreFooter loadingMore={isPremium && loadingMore} />
+        }
       />
 
       <TouchableOpacity
@@ -361,35 +403,41 @@ export default function ThemeExploreScreen() {
         <Icon name="close" size={28} color="white" />
       </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.applyIconButton}
-        onPress={() => {
-          if (currentTheme?.isPremium && !isPremium) {
-            navigation.navigate('Premium');
-            return;
-          }
-          if (currentTheme?.wallpapers && currentTheme.wallpapers.length > 0) {
-            setModalVisible(true);
-          } else {
-            handleNavigateToDetail();
-          }
-        }}
-      >
-        <Icon name="checkmark-circle" size={28} color="white" />
-      </TouchableOpacity>
+      {currentTheme && (
+        <>
+          <TouchableOpacity
+            style={styles.applyIconButton}
+            onPress={() => {
+              if (currentTheme.isPremium && !isPremium) {
+                navigation.navigate('Premium');
+                return;
+              }
+              const wallpaper = currentTheme.wallpapers?.[0];
+              const url = typeof wallpaper === 'string' ? wallpaper : wallpaper?.url;
+              if (url) {
+                setSelectedWallpaper({ theme: currentTheme, url });
+              } else {
+                handleNavigateToDetail(currentTheme);
+              }
+            }}
+          >
+            <Icon name="checkmark-circle" size={28} color="white" />
+          </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.saveIconButton}
-        onPress={handleToggleSave}
-        >
-        <View style={styles.saveIconContainer}>
-          <Icon
-            name={isSaved ? 'heart' : 'heart-outline'}
-            size={28}
-            color={isSaved ? '#FF4B4B' : 'white'}
-            />
-        </View>
-      </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.saveIconButton}
+            onPress={handleToggleSave}
+          >
+            <View style={styles.saveIconContainer}>
+              <Icon
+                name={isSaved ? 'heart' : 'heart-outline'}
+                size={28}
+                color={isSaved ? '#FF4B4B' : 'white'}
+              />
+            </View>
+          </TouchableOpacity>
+        </>
+      )}
 
       {(currentTheme?.isPremium && !isPremium) && (
         <View style={styles.premiumIndicator}>
@@ -398,18 +446,22 @@ export default function ThemeExploreScreen() {
         </View>
       )}
 
-      <WallpaperSelectionModal
-        visible={modalVisible}
-        wallpaperUrl={(currentTheme?.wallpapers && currentTheme.wallpapers.length > 0)
-          ? (typeof currentTheme.wallpapers[0] === 'string' ? currentTheme.wallpapers[0] : currentTheme.wallpapers[0].url)
-          : ''}
-        onClose={() => setModalVisible(false)}
-        onApply={handleApplyWallpaper}
-        showApplyTheme={true}
-        onApplyTheme={handleNavigateToDetail}
-      />
+      {selectedWallpaper && (
+        <WallpaperSelectionModal
+          key={`${selectedWallpaper.theme.id}:${selectedWallpaper.url}`}
+          wallpaperUrl={selectedWallpaper.url}
+          themeId={selectedWallpaper.theme.id}
+          isPremiumTheme={selectedWallpaper.theme.isPremium}
+          onClose={() => setSelectedWallpaper(null)}
+          onUpgrade={() => {
+            setSelectedWallpaper(null);
+            navigation.navigate('Premium');
+          }}
+          onApplyTheme={() => handleNavigateToDetail(selectedWallpaper.theme)}
+        />
+      )}
 
-      {showScrollHint && (
+      {showScrollHint && currentTheme && (
         <Animated.View
           pointerEvents="none"
           style={[styles.scrollHintOverlay, { opacity: scrollHintOpacity }]}
@@ -426,7 +478,7 @@ export default function ThemeExploreScreen() {
         </Animated.View>
       )}
 
-      {showWallpaperHint && (
+      {showWallpaperHint && currentTheme && (
         <Animated.View
           pointerEvents="none"
           style={[styles.wallpaperHintOverlay, { opacity: wallpaperHintOpacity }]}
@@ -457,6 +509,30 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'black',
+  },
+  proPage: {
+    height,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.xxl,
+    backgroundColor: Colors.background,
+  },
+  proPageBadge: {
+    width: 72,
+    height: 72,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    marginBottom: Spacing.sm,
+  },
+  proPageText: {
+    textAlign: 'center',
+  },
+  proPageButton: {
+    maxWidth: 340,
+    marginTop: Spacing.sm,
   },
   scrollHintOverlay: {
     position: 'absolute',

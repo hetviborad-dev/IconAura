@@ -30,7 +30,7 @@ export default function SettingsScreen() {
       title: '',
       items: [
         {
-          icon: 'star',
+          icon: 'diamond',
           premium: true,
           label: isPremium ? 'Premium Active' : 'Upgrade to Premium',
           subtitle: isPremium ? 'You have full access' : 'Unlock all themes and features',

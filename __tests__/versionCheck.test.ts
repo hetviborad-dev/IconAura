@@ -17,16 +17,19 @@ const configuredUrl = 'https://example.com/iconaura';
 const openURL = jest.mocked(Linking.openURL);
 const from = jest.mocked(supabase.from);
 
+const versionData = { min_version: '1.0.5', latest_version: '1.0.5', force_update: true };
+
 beforeEach(() => {
   jest.resetAllMocks();
   NativeModules.InstalledApps.appVersion = '1.0.5';
+  Object.assign(versionData, { min_version: '1.0.5', latest_version: '1.0.5', force_update: true });
   const query = {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
     order: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     maybeSingle: jest.fn().mockResolvedValue({
-      data: { min_version: '1.0.5', latest_version: '1.0.5', force_update: true },
+      data: versionData,
       error: null,
     }),
   };
@@ -41,6 +44,18 @@ test.each([
   NativeModules.InstalledApps.appVersion = version;
 
   await expect(checkForAppUpdate()).resolves.toMatchObject({ currentVersion: version, required });
+});
+
+test.each([
+  ['1.0.4', true, true],
+  ['1.0.5', true, false],
+  ['1.0.6', false, false],
+])('checks optional update availability for installed version %s', async (version, available, required) => {
+  NativeModules.InstalledApps.appVersion = version;
+  versionData.latest_version = '1.0.6';
+  versionData.force_update = false;
+
+  await expect(checkForAppUpdate()).resolves.toMatchObject({ available, required });
 });
 
 test('keeps the app usable if the installed version is unavailable', async () => {

@@ -14,6 +14,7 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 
 interface ForceUpdateModalProps {
   visible: boolean;
+  onSkip?: () => void;
   storeUrl: string | null;
   message: string | null;
   latestVersion: string | null;
@@ -21,6 +22,7 @@ interface ForceUpdateModalProps {
 
 export default function ForceUpdateModal({
   visible,
+  onSkip,
   storeUrl,
   message,
   latestVersion,
@@ -41,7 +43,7 @@ export default function ForceUpdateModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={() => {}}
+      onRequestClose={onSkip ?? (() => {})}
       statusBarTranslucent
     >
       <View style={styles.overlay}>
@@ -50,10 +52,12 @@ export default function ForceUpdateModal({
             <Ionicons name="arrow-up-circle-outline" size={46} color={Colors.primary} />
           </View>
           <FontText color={Colors.textPrimary} size={Typography.sizes.h3} name="bold" style={styles.title}>
-            Update Required
+            {onSkip ? 'Update Available' : 'Update Required'}
           </FontText>
           <FontText color={Colors.textSecondary} size={Typography.sizes.bodySmall} name="regular" style={styles.message}>
-            {message ?? 'A newer version of IconAura is required to continue.'}
+            {message ?? (onSkip
+              ? 'A newer version of IconAura is available.'
+              : 'A newer version of IconAura is required to continue.')}
             {latestVersion ? `\n\nLatest version: ${latestVersion}` : ''}
           </FontText>
           <TouchableOpacity
@@ -70,6 +74,17 @@ export default function ForceUpdateModal({
               </FontText>
             )}
           </TouchableOpacity>
+          {onSkip && (
+            <TouchableOpacity
+              style={styles.skipButton}
+              onPress={onSkip}
+              accessibilityRole="button"
+            >
+              <FontText color={Colors.textSecondary} size={Typography.sizes.body} name="bold">
+                Skip
+              </FontText>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </Modal>
@@ -123,6 +138,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skipButton: {
+    marginTop: Spacing.sm,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xl,
   },
   buttonDisabled: {
     opacity: 0.7,

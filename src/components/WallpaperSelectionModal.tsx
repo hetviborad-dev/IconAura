@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,51 +7,147 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../constants/design';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import FontText from './FontText';
+import { useSubscription } from '../context/SubscriptionContext';
+import { useRewardedAd } from '../hooks/useRewardedAd';
+import { setWallpaper, type WallpaperTarget } from '../services/wallpaperService';
+import {
+  getWallpaperUnlockKey,
+  isWallpaperUnlocked,
+  saveWallpaperUnlock,
+} from '../services/local/wallpaperUnlockStorage';
+
+type UnlockStatus = 'locked' | 'unlocked' | 'unavailable';
 
 interface WallpaperSelectionModalProps {
-  visible: boolean;
   onClose: () => void;
+  onUpgrade: () => void;
   wallpaperUrl: string;
-  onApply: (target: 'home' | 'lock' | 'both') => Promise<void>;
+  themeId: string;
+  isPremiumTheme: boolean;
+  onUnlocked?: (key: string) => void;
   onApplyTheme?: () => void;
-  showApplyTheme?: boolean;
-  isPremiumTheme?: boolean;
-  isUserPremium?: boolean;
 }
 
 export default function WallpaperSelectionModal({
-  visible,
   onClose,
+  onUpgrade,
   wallpaperUrl,
-  onApply,
+  themeId,
+  isPremiumTheme,
+  onUnlocked,
   onApplyTheme,
-  showApplyTheme,
-  isPremiumTheme = false,
-  isUserPremium = false,
 }: WallpaperSelectionModalProps) {
   const insets = useSafeAreaInsets();
-  const [isLoading, setIsLoading] = useState(false);
-  const [selected, setSelected] = useState<'home' | 'lock' | 'both'>('both');
-  const isLocked = isPremiumTheme && !isUserPremium;
+  const { isPremium, loading: subscriptionLoading } = useSubscription();
+  const showRewardedAd = useRewardedAd();
+  const [selected, setSelected] = useState<WallpaperTarget>('both');
+  const [isWorking, setIsWorking] = useState(false);
+  const [unlock, setUnlock] = useState<{ key: string; status: UnlockStatus } | null>(null);
+  const [unlockReadAttempt, setUnlockReadAttempt] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const isActive = useRef(false);
+  const working = useRef(false);
 
-  const handleApply = async (target: 'home' | 'lock' | 'both') => {
-    setIsLoading(true);
-    try {
-      await onApply(target);
-    } finally {
-      setIsLoading(false);
+  const unlockKey = getWallpaperUnlockKey(themeId, wallpaperUrl);
+  const canUseReward = !subscriptionLoading && !isPremiumTheme && !isPremium;
+  const unlockStatus = unlock?.key === unlockKey ? unlock.status : null;
+  const checkingUnlock = canUseReward && unlockStatus === null;
+  const unlockCheckFailed = canUseReward && unlockStatus === 'unavailable';
+  const needsReward = canUseReward && unlockStatus !== 'unlocked';
+  const isLocked = isPremiumTheme && !isPremium;
+  const isLoading = subscriptionLoading || checkingUnlock || isWorking;
+  const buttonLabel = isLocked
+    ? 'Unlock with PRO'
+    : unlockCheckFailed ? 'Retry unlock check' : needsReward ? 'Unlock Wallpaper' : 'Apply wallpaper';
+  const actionError = unlockCheckFailed ? 'Could not check whether this wallpaper is unlocked.' : error;
+
+  useFocusEffect(useCallback(() => {
+    isActive.current = true;
+    return () => { isActive.current = false; };
+  }, []));
+
+  useEffect(() => {
+    if (!canUseReward) return;
+    let cancelled = false;
+
+    isWallpaperUnlocked(unlockKey).then(isUnlocked => {
+      if (!cancelled) setUnlock({ key: unlockKey, status: isUnlocked ? 'unlocked' : 'locked' });
+    }).catch(loadError => {
+      if (cancelled) return;
+      console.warn('Could not load the wallpaper unlock:', loadError);
+      setUnlock({ key: unlockKey, status: 'unavailable' });
+    });
+
+    return () => { cancelled = true; };
+  }, [canUseReward, unlockKey, unlockReadAttempt]);
+
+  const handleApply = async () => {
+    if (!isActive.current || isLoading || working.current) return;
+    if (isLocked) {
+      isActive.current = false;
+      onUpgrade();
+      return;
     }
+    if (unlockCheckFailed) {
+      setUnlock(null);
+      setUnlockReadAttempt(attempt => attempt + 1);
+      return;
+    }
+
+    working.current = true;
+    setIsWorking(true);
+    setError(null);
+    try {
+      if (needsReward) {
+        let saveUnlock: Promise<void> | undefined;
+        const outcome = await showRewardedAd(() => {
+          saveUnlock = saveWallpaperUnlock(unlockKey).catch(saveError => {
+            console.warn('Could not save the wallpaper unlock:', saveError);
+          });
+        });
+        await saveUnlock;
+        if (!isActive.current) return;
+        if (outcome !== 'earned') {
+          if (outcome === 'unavailable') setError('Ad unavailable. Please try again.');
+          return;
+        }
+        setUnlock({ key: unlockKey, status: 'unlocked' });
+        onUnlocked?.(unlockKey);
+      }
+
+      const result = await setWallpaper(wallpaperUrl, selected, isPremiumTheme);
+      if (!isActive.current) return;
+      if (result.success) {
+        onClose();
+        Alert.alert('Success', `Wallpaper applied to ${selected === 'both' ? 'both screens' : `your ${selected} screen`}.`);
+      } else {
+        setError(result.error || 'Failed to apply wallpaper.');
+      }
+    } catch (applyError) {
+      console.warn('Wallpaper apply failed:', applyError);
+      if (isActive.current) setError('Could not apply the wallpaper. Please try again.');
+    } finally {
+      working.current = false;
+      if (isActive.current) setIsWorking(false);
+    }
+  };
+
+  const handleClose = () => {
+    isActive.current = false;
+    onClose();
   };
 
   const font = Platform.select({ ios: 'DM Sans', android: 'sans-serif', default: 'System' });
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.root}>
         {wallpaperUrl ? (
           <Image
@@ -64,13 +160,19 @@ export default function WallpaperSelectionModal({
         )}
 
         <View style={[styles.topBar, { top: insets.top + 20 }]}>
-          {isPremiumTheme && !isUserPremium && (
+          {isLocked && (
             <View style={styles.premiumPill}>
               <Ionicons name="star" size={16} color={Colors.primary} />
               <FontText style={[styles.premiumText, { fontFamily: font }]}>PRO</FontText>
             </View>
           )}
-          <TouchableOpacity style={[styles.closeButton, { marginLeft: 'auto' }]} onPress={onClose} hitSlop={8}>
+          <TouchableOpacity
+            style={styles.closeButton}
+            onPress={handleClose}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close wallpaper preview"
+          >
             <Ionicons name="close" size={18} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -86,22 +188,26 @@ export default function WallpaperSelectionModal({
 
             <View style={styles.segmentContainer}>
               {(['home', 'lock', 'both'] as const).map((key) => {
-                const isActive = selected === key;
+                const isSelected = selected === key;
                 const icon =
                   key === 'home' ? 'home-outline' : key === 'lock' ? 'phone-portrait-outline' : 'layers-outline';
                 const label = key === 'home' ? 'Home' : key === 'lock' ? 'Lock' : 'Both';
                 const segmentLabelDynamic = {
                   fontFamily: font,
-                  color: isActive ? '#FFFFFF' : '#FFF5EE',
+                  color: isSelected ? '#FFFFFF' : '#FFF5EE',
                 };
                 return (
                   <TouchableOpacity
                     key={key}
-                    style={[styles.segment, isActive && styles.segmentSelected]}
+                    style={[styles.segment, isSelected && styles.segmentSelected]}
                     onPress={() => setSelected(key)}
+                    disabled={isWorking}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: isSelected }}
                     activeOpacity={0.8}
                   >
-                    <Ionicons name={icon} size={22} color={isActive ? '#FFFFFF' : '#FFF5EE'} />
+                    <Ionicons name={icon} size={22} color={isSelected ? '#FFFFFF' : '#FFF5EE'} />
                     <FontText
                       style={[
                         styles.segmentLabel,
@@ -115,9 +221,23 @@ export default function WallpaperSelectionModal({
               })}
             </View>
 
+            {canUseReward && unlockStatus === 'locked' && (
+              <FontText style={[styles.subtitle, { fontFamily: font }]}>
+                Watch an ad to unlock and apply this wallpaper.
+              </FontText>
+            )}
+
+            {actionError && (
+              <FontText accessibilityLiveRegion="polite" style={[styles.errorText, { fontFamily: font }]}>
+                {actionError}
+              </FontText>
+            )}
+
             <TouchableOpacity
               style={styles.primaryButton}
-              onPress={() => handleApply(isLocked ? 'both' : selected)}
+              onPress={handleApply}
+              accessibilityRole="button"
+              accessibilityLabel={buttonLabel}
               disabled={isLoading}
               activeOpacity={0.85}
             >
@@ -126,19 +246,19 @@ export default function WallpaperSelectionModal({
               ) : (
                 <>
                   <Ionicons
-                    name={isLocked ? 'star' : 'checkmark'}
+                    name={isLocked ? 'star' : unlockCheckFailed ? 'refresh' : needsReward ? 'play-circle' : 'checkmark'}
                     size={20}
                     color="#FFFFFF"
                   />
                   <FontText style={[styles.primaryText, { fontFamily: font }]}>
-                    {isLocked ? 'Unlock with PRO' : 'Apply wallpaper'}
+                    {buttonLabel}
                   </FontText>
                 </>
               )}
             </TouchableOpacity>
 
-            {showApplyTheme && (
-              <TouchableOpacity style={styles.secondaryButton} onPress={onApplyTheme} activeOpacity={0.8}>
+            {onApplyTheme && (
+              <TouchableOpacity style={styles.secondaryButton} onPress={onApplyTheme} disabled={isWorking} activeOpacity={0.8}>
                 <View style={styles.swatches}>
                   <View style={[styles.swatch, styles.swatchBrown]} />
                   <View style={[styles.swatch, styles.swatchPink]} />
@@ -186,6 +306,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   closeButton: {
+    marginLeft: 'auto',
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -228,6 +349,10 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     color: '#E6CFC4',
+  },
+  errorText: {
+    fontSize: 13,
+    color: '#FFB4B4',
   },
   segmentContainer: {
     flexDirection: 'row',

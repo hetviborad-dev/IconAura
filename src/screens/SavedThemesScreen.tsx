@@ -18,9 +18,12 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import IconCanvas from '../components/IconCanvas';
 import FontText from '../components/FontText';
 
+const HEADER_BUTTON_SIZE = 38;
+
 export default function SavedThemesScreen({ navigation }: { navigation: NativeStackNavigationProp<RootStackParamList> }) {
   const [savedThemes, setSavedThemes] = useState<ThemeDefinition[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRemoving, setIsRemoving] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
 
   const themeItemDynamicStyle = (width: number) => ({ width: (width - 48) / 3 });
@@ -46,94 +49,102 @@ export default function SavedThemesScreen({ navigation }: { navigation: NativeSt
   }
 
   const handleUnsave = async (themeId: string) => {
-    const success = await unsaveTheme(themeId);
-    if (success) {
-      setSavedThemes(prev => prev.filter(t => t.id !== themeId));
-    } else {
-      Alert.alert('Error', 'Failed to unsave theme');
+    setIsRemoving(true);
+    try {
+      const success = await unsaveTheme(themeId);
+      if (success) {
+        setSavedThemes(prev => prev.filter(t => t.id !== themeId));
+      } else {
+        Alert.alert('Error', 'Failed to unsave theme');
+      }
+    } finally {
+      setIsRemoving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={[styles.backButton, { overflow: 'hidden' }]}>
-            <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
-          </TouchableOpacity>
-          <FontText color={Colors.textPrimary} size={Typography.sizes.h2} name="bold" style={styles.headingText}>Saved Themes</FontText>
-          <View style={styles.spacer24} />
-        </View>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (savedThemes.length === 0) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={[styles.backButton, { overflow: 'hidden' }]}>
-            <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
-          </TouchableOpacity>
-          <FontText color={Colors.textPrimary} size={Typography.sizes.h2} name="bold" style={styles.headingText}>Saved Themes</FontText>
-          <View style={styles.spacer24} />
-        </View>
-        <View style={styles.center}>
-          <Ionicons name="heart-outline" size={64} color="#888" />
-          <FontText color={Colors.textSecondary} size={Typography.sizes.body} style={styles.emptyText}>No saved themes yet</FontText>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const confirmUnsave = (theme: ThemeDefinition) => {
+    Alert.alert('Remove saved theme?', `Remove “${theme.name}” from Saved Themes?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => handleUnsave(theme.id) },
+    ], { cancelable: true });
+  };
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={[styles.backButton, { overflow: 'hidden' }]}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
           <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
-        <FontText color={Colors.textPrimary} size={Typography.sizes.h2} name="bold">Saved Themes</FontText>
-        <View style={styles.spacer24} />
+        <FontText
+          accessibilityRole="header"
+          color={Colors.textPrimary}
+          size={Typography.sizes.h2}
+          name="bold"
+          textAlign="center"
+          numberOfLines={1}
+          style={styles.headerTitle}
+        >
+          Saved Themes
+        </FontText>
+        <View style={styles.headerSpacer} />
       </View>
 
-      <FlatList
-        data={savedThemes}
-        keyExtractor={(item, index) => `${item.id}-${index}`}
-        contentContainerStyle={styles.listContent}
-        numColumns={3}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={[styles.themeItem, themeItemDynamicStyle(screenWidth)]}
-            onPress={() => navigation.navigate('ThemeDetail', { theme: item })}
-            activeOpacity={0.85}
-          >
-            <View
-              style={[
-                styles.preview,
-                previewDynamicStyle(item),
-              ]}
-            >
-              {(item.featuredApps || []).slice(0, 4).map((appId, index) => (
-                <View key={`${appId}-${index}`} style={styles.iconTile}>
-                  <IconCanvas appId={appId} theme={item} size={55} />
-                </View>
-              ))}
-            </View>
-            <FontText color={Colors.textPrimary} size={Typography.sizes.caption} name="semibold" style={styles.themeName} numberOfLines={1}>
-              {item.name}
-            </FontText>
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      ) : savedThemes.length === 0 ? (
+        <View style={styles.center}>
+          <Ionicons name="heart-outline" size={64} color="#888" />
+          <FontText color={Colors.textSecondary} size={Typography.sizes.body} style={styles.emptyText}>
+            No saved themes yet
+          </FontText>
+        </View>
+      ) : (
+        <FlatList
+          data={savedThemes}
+          keyExtractor={(item, index) => `${item.id}-${index}`}
+          contentContainerStyle={styles.listContent}
+          numColumns={3}
+          renderItem={({ item }) => (
             <TouchableOpacity
-              onPress={() => handleUnsave(item.id)}
-              style={styles.unsaveButton}
+              style={[styles.themeItem, themeItemDynamicStyle(screenWidth)]}
+              onPress={() => navigation.navigate('ThemeDetail', { theme: item })}
+              activeOpacity={0.85}
             >
-              <Ionicons name="trash-outline" size={16} color="#FF4B4B" />
+              <View
+                style={[
+                  styles.preview,
+                  previewDynamicStyle(item),
+                ]}
+              >
+                {(item.featuredApps || []).slice(0, 4).map((appId, index) => (
+                  <View key={`${appId}-${index}`} style={styles.iconTile}>
+                    <IconCanvas appId={appId} theme={item} size={55} />
+                  </View>
+                ))}
+              </View>
+              <FontText color={Colors.textPrimary} size={Typography.sizes.caption} name="semibold" style={styles.themeName} numberOfLines={1}>
+                {item.name}
+              </FontText>
+              <TouchableOpacity
+                onPress={() => confirmUnsave(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove saved theme ${item.name}`}
+                disabled={isRemoving}
+                style={styles.unsaveButton}
+              >
+                <Ionicons name="trash-outline" size={16} color="#FF4B4B" />
+              </TouchableOpacity>
             </TouchableOpacity>
-          </TouchableOpacity>
-        )}
-      />
+          )}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -152,15 +163,15 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
     marginBottom: Spacing.md,
   },
+  headerTitle: { flex: 1 },
+  headerSpacer: { width: HEADER_BUTTON_SIZE },
   backButton: {
-    position: 'absolute',
-    left: Spacing.lg,
-    width: 38,
-    height: 38,
+    width: HEADER_BUTTON_SIZE,
+    height: HEADER_BUTTON_SIZE,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#1A1612',
@@ -212,8 +223,6 @@ const styles = StyleSheet.create({
     padding: 4,
     zIndex: 20,
   },
-  headingText: { marginBottom: Spacing.md },
-  spacer24: { width: 24 },
   emptyText: { marginTop: 12 },
   themeName: { marginTop: Spacing.xs, textAlign: 'center' },
 });

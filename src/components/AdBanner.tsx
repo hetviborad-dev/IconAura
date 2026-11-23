@@ -1,24 +1,31 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { currentAdIds } from '../constants/ads';
+import { Spacing } from '../constants/design';
 import { useSubscription } from '../context/SubscriptionContext';
 
-export default function AdBanner() {
-  const { isPremium } = useSubscription();
+const BANNER_WIDTH = 320;
+const BANNER_HEIGHT = 50;
+const requestOptions = { requestNonPersonalizedAdsOnly: true };
 
-  if (isPremium) return null;
+export default function AdBanner() {
+  const { isPremium, loading } = useSubscription();
+  const { width } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+
+  if (loading || isPremium || width - left - right < BANNER_WIDTH) return null;
 
   return (
     <View style={styles.container}>
       <BannerAd
         unitId={currentAdIds.banner}
-        size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-        requestOptions={{
-          requestNonPersonalizedAdsOnly: true,
+        size={BannerAdSize.BANNER}
+        requestOptions={requestOptions}
+        onAdFailedToLoad={error => {
+          if (__DEV__) console.warn('Banner failed to load:', error.code);
         }}
-        onAdLoaded={() => console.log('Banner loaded', currentAdIds.banner)}
-        onAdFailedToLoad={(err) => console.error('Banner failed', err)}
       />
     </View>
   );
@@ -29,8 +36,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    paddingVertical: 8,
-    backgroundColor: 'transparent',
-    zIndex: 1000,
+    height: BANNER_HEIGHT + Spacing.md * 2,
   },
 });

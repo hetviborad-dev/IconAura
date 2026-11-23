@@ -1,6 +1,6 @@
-import React, { memo } from 'react';
-import { View, StyleSheet, TouchableOpacity, Image } from 'react-native';
-import { Colors, Spacing, Typography } from '../constants/design';
+import React from 'react';
+import { ActivityIndicator, View, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { Colors, Radius, Spacing, TouchTarget, Typography } from '../constants/design';
 import IconCanvas from './IconCanvas';
 import FontText from './FontText';
 import { getAllApps } from '../data/apps';
@@ -12,12 +12,19 @@ interface AppSelectionRowProps {
   isSelected: boolean;
   onToggle: () => void;
   currentIconBase64?: string;
-  onPlusPress: () => void;
+  onPlusPress?: () => void;
   disabled?: boolean;
   isDarkMode: boolean;
+  showSelection?: boolean;
+  individualAction?: {
+    label: 'Choose app' | 'Unlock' | 'Apply' | 'Get PRO';
+    onPress: () => void;
+    disabled: boolean;
+    loading: boolean;
+  };
 }
 
-const AppSelectionRow = memo(({
+export default function AppSelectionRow({
   appId,
   theme,
   isSelected,
@@ -26,46 +33,92 @@ const AppSelectionRow = memo(({
   onPlusPress,
   disabled = false,
   isDarkMode,
-}: AppSelectionRowProps) => {
+  showSelection = true,
+  individualAction,
+}: AppSelectionRowProps) {
   const borderColor = isDarkMode ? Colors.dark.border : Colors.border;
   const checkboxOuterDynamic = {
     borderColor: isSelected ? Colors.primary : (!disabled ? '#B9B0C9' : borderColor),
     backgroundColor: isSelected ? Colors.primary : 'transparent',
   };
   const plusDynamic = { borderColor };
+  const showPlayIcon = individualAction?.label === 'Unlock';
   const app = getAllApps().find((a: any) => a.id === appId);
 
   return (
     <View style={[styles.container, disabled && styles.disabledContainer]}>
-      <TouchableOpacity
-        onPress={onToggle}
-        style={[
-          styles.checkbox,
-          disabled && !isSelected && styles.disabledCheckbox
-        ]}
-      >
-        <View style={[
-          styles.checkboxOuter,
-          checkboxOuterDynamic
-        ]}>
-          {isSelected && (
-            <View style={styles.checkboxInner}>
-              <Ionicons name="checkmark" size={16} color={Colors.textPrimary} />
-            </View>
-          )}
-        </View>
-      </TouchableOpacity>
+      {showSelection && (
+        <TouchableOpacity
+          onPress={onToggle}
+          style={[
+            styles.checkbox,
+            disabled && !isSelected && styles.disabledCheckbox
+          ]}
+        >
+          <View style={[
+            styles.checkboxOuter,
+            checkboxOuterDynamic
+          ]}>
+            {isSelected && (
+              <View style={styles.checkboxInner}>
+                <Ionicons name="checkmark" size={16} color={Colors.textPrimary} />
+              </View>
+            )}
+          </View>
+        </TouchableOpacity>
+      )}
 
-      <View style={styles.themeIconContainer}>
+      <View style={[styles.themeIconContainer, individualAction && styles.individualIconColumn]}>
         <IconCanvas appId={appId} theme={theme} size={48} />
         <FontText color={isDarkMode ? Colors.dark.textPrimary : Colors.textPrimary} size={10} name="medium" style={styles.appNameText}>
           {app?.name || appId}
         </FontText>
       </View>
 
-      <View style={styles.line} />
+      {individualAction ? (
+        <View style={styles.actionColumn}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${individualAction.label} for ${app?.name || appId}`}
+            accessibilityHint={showPlayIcon ? 'Watch an ad to unlock this icon' : undefined}
+            accessibilityState={{
+              busy: individualAction.loading,
+              disabled: individualAction.disabled,
+            }}
+            disabled={individualAction.disabled}
+            onPress={individualAction.onPress}
+            style={[styles.individualAction, individualAction.disabled && styles.disabledCheckbox]}
+          >
+            {individualAction.loading ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <>
+                {showPlayIcon && (
+                  <View style={styles.playCircle}>
+                    <Ionicons name="play" size={12} color={Colors.textPrimary} style={styles.playIcon} />
+                  </View>
+                )}
+                {individualAction.label === 'Get PRO' && (
+                  <Ionicons name="lock-closed" size={14} color={Colors.textPrimary} />
+                )}
+                <FontText color={Colors.textPrimary} size={Typography.sizes.caption} name="semibold">
+                  {individualAction.label}
+                </FontText>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.line} />
+      )}
 
-      <TouchableOpacity onPress={onPlusPress} style={styles.currentIconContainer}>
+      <TouchableOpacity
+        accessibilityRole={onPlusPress ? 'button' : undefined}
+        accessibilityLabel={onPlusPress ? `Choose target app for ${app?.name || appId}` : undefined}
+        disabled={!onPlusPress}
+        onPress={onPlusPress}
+        style={[styles.currentIconContainer, individualAction && styles.individualIconColumn]}
+      >
         {currentIconBase64 ? (
           <Image
             source={{ uri: `data:image/png;base64,${currentIconBase64}` }}
@@ -79,16 +132,7 @@ const AppSelectionRow = memo(({
       </TouchableOpacity>
     </View>
   );
-}, (prev, next) => {
-  return (
-    prev.isSelected === next.isSelected &&
-    prev.currentIconBase64 === next.currentIconBase64 &&
-    prev.disabled === next.disabled &&
-    prev.isDarkMode === next.isDarkMode
-  );
-});
-
-export default AppSelectionRow;
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -141,6 +185,39 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  individualIconColumn: {
+    width: 64,
+    marginRight: 0,
+  },
+  actionColumn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.sm,
+  },
+  individualAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    minWidth: 98,
+    minHeight: TouchTarget.min,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    borderRadius: Radius.full,
+  },
+  playCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playIcon: {
+    marginLeft: 1,
   },
   currentIcon: {
     width: 40,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import {
   View,
   FlatList,
@@ -9,7 +9,6 @@ import {
   TextInput,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useFocusEffect } from '@react-navigation/native';
 import { Colors, Spacing, Typography, Layout, Radius } from '../constants/design';
 import { HomeStackParamList } from '../types/navigation';
 import { fetchHomeThemes, fetchCategories, fetchThemesByCategory } from '../services/themeService';
@@ -69,13 +68,15 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
   const { isPremium, loading: subscriptionLoading } = useSubscription();
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
-  const [selectedThemes, setSelectedThemes] = useState<ThemeDefinition[]>([]);
   const [allThemesCache, setAllThemesCache] = useState<ThemeDefinition[] | null>(null);
-  const [themesByCategory, setThemesByCategory] = useState<Record<string, ThemeDefinition[]>>({});
+  const [themesByCategory, setThemesByCategory] = useState(() => new Map<string, ThemeDefinition[]>());
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
-  const [categoryLoading, setCategoryLoading] = useState(false);
-  const [bannerKey, setBannerKey] = useState(0);
+  const pendingCategories = useRef(new Set<string>());
+  const [fetchingCategories, setFetchingCategories] = useState<Set<string>>(new Set());
+  const categoryThemes = themesByCategory.get(selectedCategoryId);
+  const categoryLoading = selectedCategoryId !== 'all' &&
+    (categoryThemes === undefined || fetchingCategories.has(selectedCategoryId));
 
   const backgroundColor = isDarkMode ? Colors.dark.background : Colors.background;
   const textColor = isDarkMode ? Colors.dark.textPrimary : Colors.textPrimary;
@@ -97,35 +98,28 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
     loadCategories();
   }, [loadCategories]);
 
-  useFocusEffect(
-    useCallback(() => {
-      setBannerKey(k => k + 1);
-    }, [])
-  );
-
   const loadCategoryThemes = useCallback(async (categoryId: string) => {
-    if (themesByCategory[categoryId]) {
-      setSelectedThemes(themesByCategory[categoryId]);
-      setCategoryLoading(false);
-      return;
-    }
+    const pending = pendingCategories.current;
+    if (pending.has(categoryId)) return;
+
+    pending.add(categoryId);
+    setFetchingCategories(new Set(pending));
     try {
-      setCategoryLoading(true);
       const data = await fetchThemesByCategory(categoryId);
-      setThemesByCategory(prev => ({ ...prev, [categoryId]: data }));
-      setSelectedThemes(data);
+      setThemesByCategory(prev => new Map(prev).set(categoryId, data));
     } catch {
-      setSelectedThemes([]);
+      setThemesByCategory(prev => prev.has(categoryId) ? prev : new Map(prev).set(categoryId, []));
     } finally {
-      setCategoryLoading(false);
+      pending.delete(categoryId);
+      setFetchingCategories(new Set(pending));
     }
-  }, [themesByCategory]);
+  }, []);
 
   useEffect(() => {
-    if (selectedCategoryId && selectedCategoryId !== 'all') {
+    if (selectedCategoryId !== 'all' && categoryThemes === undefined) {
       loadCategoryThemes(selectedCategoryId);
     }
-  }, [selectedCategoryId, loadCategoryThemes]);
+  }, [selectedCategoryId, categoryThemes, loadCategoryThemes]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -140,13 +134,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
     })();
   }, [searchQuery, selectedCategoryId, allThemesCache]);
 
-  const handleCategoryPress = useCallback((id: string) => {
-    setSelectedCategoryId(id);
-    if (id !== 'all') {
-      setSelectedThemes([]);
-      setCategoryLoading(true);
-    }
-  }, []);
+  const handleCategoryPress = setSelectedCategoryId;
 
   const handleThemePress = useCallback((theme: ThemeDefinition) => {
     (navigation as any).navigate('ThemeDetail', { theme });
@@ -160,10 +148,10 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
     if (selectedCategoryId === 'all') {
       source = allThemesCache || [];
     } else {
-      source = selectedThemes;
+      source = categoryThemes || [];
     }
     return source.filter(theme => theme.name.toLowerCase().includes(query));
-  }, [searchQuery, selectedCategoryId, allThemesCache, selectedThemes]);
+  }, [searchQuery, selectedCategoryId, allThemesCache, categoryThemes]);
 
   const renderCategoryItem = useCallback(({ item }: { item: { id: string; name: string } }) => (
     <ThemeCategorySection
@@ -185,6 +173,9 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
       />
     </View>
   ), [handleThemePress, isPremium]);
+
+  const searchLoading = selectedCategoryId === 'all' ? allThemesCache === null : categoryLoading;
+  const emptyThemesMessage = <FontText color={secondaryTextColor}>No themes found</FontText>;
 
   return (
     <>
@@ -217,7 +208,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
           </View>
         </View>
 
-        {/* {!subscriptionLoading && !isPremium && <AdBanner key={bannerKey} />} */}
+        <AdBanner />
 
         <View style={styles.searchContainer}>
           <View style={styles.searchBarWrapper}>
@@ -267,17 +258,13 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
             renderItem={renderThemeItem}
             numColumns={3}
             columnWrapperStyle={styles.columnWrapper}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, filteredThemes.length === 0 && styles.emptyListContent]}
             showsVerticalScrollIndicator={false}
             initialNumToRender={6}
             maxToRenderPerBatch={6}
             windowSize={2}
             removeClippedSubviews={true}
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <FontText color={secondaryTextColor}>No themes found</FontText>
-              </View>
-            }
+            ListEmptyComponent={searchLoading ? undefined : emptyThemesMessage}
           />
         ) : selectedCategoryId === 'all' ? (
           <FlatList
@@ -310,12 +297,12 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
         ) : (
           <FlatList
             key={`category-list-${selectedCategoryId}`}
-            data={selectedThemes}
+            data={categoryThemes ?? []}
             keyExtractor={(item, index) => `${item.id}-${index}`}
             renderItem={renderThemeItem}
             numColumns={3}
             columnWrapperStyle={styles.columnWrapper}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, !categoryThemes?.length && styles.emptyListContent]}
             showsVerticalScrollIndicator={false}
             initialNumToRender={6}
             maxToRenderPerBatch={6}
@@ -329,13 +316,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                 tintColor={Colors.primary}
               />
             }
-            // ListEmptyComponent={
-            //   categoryLoading ? (
-            //     <View style={styles.loadingContainer}>
-            //       <ActivityIndicator size="large" color={Colors.primary} />
-            //     </View>
-            //   ) : undefined
-            // }
+            ListEmptyComponent={categoryLoading ? undefined : emptyThemesMessage}
           />
         )}
       </SafeAreaView>
@@ -420,10 +401,9 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.sm,
     paddingBottom: 100,
   },
-  emptyContainer: {
-    flex: 1,
+  emptyListContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 100,
   },
 });
