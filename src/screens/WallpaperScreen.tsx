@@ -67,7 +67,7 @@ function flattenThemes(themes: ThemeDefinition[]): WallpaperItem[] {
 }
 const PAGE_SIZE = 20;
 const WALLPAPERS_PER_ROW = 2;
-const AD_AFTER_ROWS = 3;
+const AD_AFTER_ROWS = 8;
 const INITIAL_AD_WINDOW = { first: AD_AFTER_ROWS, last: AD_AFTER_ROWS };
 const WALLPAPER_HEADER = {
   uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1795249878/59d85fdf5cd9aea7802a4b926ed2dd2b.jpg',
