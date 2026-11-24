@@ -11,7 +11,7 @@ import {
   Radius,
 } from '../constants/design';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import WhatsAppIcon from '../assets/icons/simple-icons--whatsapp.svg';
+import SamplePlacementIcon from './SamplePlacementIcon';
 import FontText from './FontText';
 import IconPlacementSheet from './IconPlacementSheet';
 
@@ -72,7 +72,7 @@ const ShapeNameSelectionModal: React.FC<ShapeNameSelectionModalProps> = ({
           <View style={styles.optionContent}>
             <View style={styles.previewContainer}>
               <View style={styles.iconPreview}>
-                <WhatsAppIcon width={'60%'} height="60%" />
+                <SamplePlacementIcon size={40} />
               </View>
               <FontText color={textColor} size={8} name="medium" style={styles.centerText}>WhatsApp</FontText>
             </View>
@@ -96,7 +96,7 @@ const ShapeNameSelectionModal: React.FC<ShapeNameSelectionModalProps> = ({
           <View style={styles.optionContent}>
             <View style={styles.previewContainer}>
               <View style={styles.iconPreview}>
-                <WhatsAppIcon width={'60%'} height="60%" />
+                <SamplePlacementIcon size={40} />
               </View>
             </View>
             <View style={styles.optionTextContainer}>
@@ -174,15 +174,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconPreview: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
+  iconPreview: { marginBottom: 2 },
   optionTextContainer: {
     flex: 1,
   },

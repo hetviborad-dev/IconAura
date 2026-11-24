@@ -23,13 +23,15 @@ export interface AppDefinition {
 export type ThemeCategoryId = 'popular' | 'simple' | 'colorful' | 'light' | 'animal-print' | string;
 
 export interface ThemeLayer {
-  type: 'color' | 'pattern';
+  styles?: string[];
+  type: 'color' | 'pattern' | 'transparent';
   value: string; 
 }
 
-export type BgType = ThemeLayer['type'] | 'transparent';
+export type BgType = ThemeLayer['type'];
 
 export interface ThemeBackground {
+  styles?: string[];
   type: BgType;
   value: string;
 }
@@ -37,6 +39,15 @@ export interface ThemeBackground {
 export interface WallpaperAsset {
   url: string;
   preview?: string;
+}
+
+export interface FurColors {
+  icon: string;
+  background: string;
+}
+
+export interface FurTheme {
+  appColors?: Record<AppId, Partial<FurColors>>;
 }
 
 export interface ThemeDefinition {
@@ -47,6 +58,8 @@ export interface ThemeDefinition {
   featuredApps: AppId[];
   icon: ThemeLayer;
   background: ThemeBackground;
+  fur?: FurTheme;
+  themeType?: 'default' | 'catalog';
   isPremium: boolean;
   color_tags?: string[];
   theme_tags?: string[];

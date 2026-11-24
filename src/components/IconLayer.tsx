@@ -32,12 +32,14 @@ export default function IconLayer({ appId, layer, size }: IconLayerProps) {
     return null;
   }
 
+  // Render alpha in the SVG paint so shortcut capture keeps the pattern under the logo.
+  const color = layer.type === 'transparent' ? 'rgba(255, 255, 255, 0.38)' : layer.value;
   return (
     <Icon
       width={size}
       height={size}
-      color={layer.value}
-      fill={layer.value}
+      color={color}
+      fill={color}
     />
   );
 }

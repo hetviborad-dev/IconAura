@@ -1,3 +1,4 @@
+import { isLegacyCatalogNeon } from '../data/furIcons';
 import { supabase } from '../lib/supabase';
 import type { ThemeDefinition, ThemeId } from '../types/data';
 import 'react-native-url-polyfill/auto';
@@ -143,6 +144,8 @@ export async function fetchHomeThemes(filters?: {
         featuredApps: Array.from(new Set<string>(config.featuredApps || [])),
         icon: config.icon,
         background: config.background,
+        fur: config.fur,
+        themeType: config.themeType ?? (isLegacyCatalogNeon(config) ? 'catalog' : row.theme_type),
         isPremium: row.is_premium || false,
         previewUrl: row.preview_url,
         preview: config.preview || { featuredApps: [], subtitle: '' },
@@ -189,6 +192,8 @@ export async function fetchTheme(themeId: ThemeId): Promise<ThemeDefinition> {
     featuredApps: Array.from(new Set<string>(config.featuredApps || [])),
     icon: config.icon,
     background: config.background,
+    fur: config.fur,
+    themeType: config.themeType ?? (isLegacyCatalogNeon(config) ? 'catalog' : data.theme_type),
     isPremium: data.is_premium || false,
     previewUrl: data.preview_url,
     preview: config.preview || {
@@ -246,6 +251,8 @@ export async function fetchPublicThemes(
       featuredApps: Array.from(new Set<string>(config.featuredApps || [])),
       icon: config.icon,
       background: config.background,
+      fur: config.fur,
+      themeType: config.themeType ?? (isLegacyCatalogNeon(config) ? 'catalog' : row.theme_type),
       isPremium: row.is_premium || false,
       color_tags: row.color_tags || [],
       theme_tags: row.theme_tags || [],
@@ -300,6 +307,8 @@ export async function fetchThemesByCategory(category: string): Promise<ThemeDefi
       featuredApps: Array.from(new Set<string>(config.featuredApps || [])),
       icon: config.icon,
       background: config.background,
+      fur: config.fur,
+      themeType: config.themeType ?? (isLegacyCatalogNeon(config) ? 'catalog' : row.theme_type),
       isPremium: row.is_premium || false,
       previewUrl: row.preview_url,
       preview: config.preview || {

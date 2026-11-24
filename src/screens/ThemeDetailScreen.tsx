@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import {
   View,
-  type ViewProps,
   StyleSheet,
   ScrollView,
   useColorScheme,
@@ -17,9 +16,8 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from '@sbaiahmed1/react-native-blur';
-import MaskedView from '@react-native-masked-view/masked-view';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import IconCanvas from '../components/IconCanvas';
+import SamplePlacementIcon from '../components/SamplePlacementIcon';
+import { canRenderFur, getFurPalette, getOverlayLogoStyle, needsLayerImageLoad } from '../data/furIcons';
 import type { WidgetIconShape } from '../types/shortcut';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
@@ -73,14 +71,7 @@ const { HomeShortcut } = NativeModules;
 
 const SUPPORTED_APPS = getAllApps();
 
-// Keep this 100×100 outline in sync with the Android widget mask.
-const ROUNDED_DIAMOND_PATH = 'M50 0 C65 0 72 9 81 19 C91 28 100 35 100 50 C100 65 91 72 81 81 C72 91 65 100 50 100 C35 100 28 91 19 81 C9 72 0 65 0 50 C0 35 9 28 19 19 C28 9 35 0 50 0 Z';
-
 const SHAPE_PREVIEW_SIZE = 58;
-const ShapePreviewMask = MaskedView as unknown as React.ComponentType<ViewProps & {
-  maskElement: React.ReactElement;
-  children: React.ReactNode;
-}>;
 
 type IconShape = 'round' | 'square' | WidgetIconShape;
 
@@ -346,7 +337,6 @@ export default function ThemeDetailScreen({
     };
   }, [theme.id]);
 
-  const previewAppId = placement?.type === 'single' ? placement.appId : (selectedApps.values().next().value ?? 'whatsapp');
   const textColor = Colors.textPrimary;
   const secondaryTextColor = Colors.textSecondary;
 
@@ -469,7 +459,8 @@ export default function ThemeDetailScreen({
     setCapturingAppId(appId);
 
     let attempts = 0;
-    while (!captureIcons.current[appId] && attempts < 20) {
+    const maxAttempts = needsLayerImageLoad(appId, theme) ? 300 : 20;
+    while (!captureIcons.current[appId] && attempts < maxAttempts) {
       await new Promise<void>(resolve => setTimeout(resolve, 50));
       attempts++;
     }
@@ -519,12 +510,15 @@ export default function ThemeDetailScreen({
           const iconPngBase64 = await captureIcon(app.id);
           if (!canApply()) break;
 
+          const usesFurTile = canRenderFur(app.id, theme);
+          const usesFurLogo = getOverlayLogoStyle(app.id, theme) === 'fur';
+          const palette = usesFurTile || usesFurLogo ? getFurPalette(app.id, theme) : undefined;
           const config = {
             appPackageName,
             shortcutId: shortcutBaseId,
             label: withName ? app.name : '',
-            iconColor: theme.icon.value,
-            backgroundColor: theme.background.value,
+            iconColor: palette?.icon ?? (theme.icon.type === 'transparent' ? '#00000000' : theme.icon.value),
+            backgroundColor: usesFurTile && palette ? palette.background : theme.background.value,
             iconPngBase64,
             themeId: theme.id,
             isPro: !isSingle && theme.isPremium,
@@ -542,7 +536,7 @@ export default function ThemeDetailScreen({
                 showLabel: withName,
                 widgetShape: selectedShape === 'square' ? undefined : selectedShape,
                 labelColor: withName
-                  ? color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : color || getContrastColor(theme.background.value)
+                  ? color === 'white' ? '#FFFFFF' : color === 'black' ? '#000000' : color || getContrastColor(config.backgroundColor)
                   : '#FFFFFF',
               });
 
@@ -669,12 +663,12 @@ export default function ThemeDetailScreen({
           <ShortcutIconCapture
             appId={capturingAppId}
             theme={theme}
-            shape={selectedShape === 'square' ? 'square' : 'round'}
+            shape={selectedShape === 'square' ? 'square' : selectedShape === 'round' ? 'round' : 'widget'}
             onCaptureReady={registerCapture}
           />
         </View>
 
-        <View style={[styles.fixedHeader, { position: 'relative', overflow: 'hidden', minHeight: insets.top, backgroundColor: theme.icon.value }]}>
+        <View style={[styles.fixedHeader, { position: 'relative', overflow: 'hidden', minHeight: insets.top, backgroundColor: theme.icon.value || 'transparent' }]}>
           {headerImage && (
             <Image
               source={{ uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1795249878/59d85fdf5cd9aea7802a4b926ed2dd2b.jpg' }}
@@ -938,28 +932,7 @@ export default function ThemeDetailScreen({
               style={styles.shapeOption}
               onPress={() => handleShapeSelection(shape)}
             >
-              <ShapePreviewMask
-                style={styles.shapePreview}
-                maskElement={(
-                  <Svg width={SHAPE_PREVIEW_SIZE} height={SHAPE_PREVIEW_SIZE} viewBox="0 0 100 100">
-                    {shape === 'roundedDiamond' ? (
-                      <Path d={ROUNDED_DIAMOND_PATH} fill="#FFFFFF" />
-                    ) : shape === 'circle' ? (
-                      <Circle cx={50} cy={50} r={50} fill="#FFFFFF" />
-                    ) : (
-                      <Rect width={100} height={100} rx={10} fill="#FFFFFF" />
-                    )}
-                  </Svg>
-                )}
-              >
-                <IconCanvas
-                  appId={previewAppId}
-                  theme={theme}
-                  size={SHAPE_PREVIEW_SIZE}
-                  isCapture
-                  shape={shape === 'square' ? 'square' : 'round'}
-                />
-              </ShapePreviewMask>
+              <SamplePlacementIcon size={SHAPE_PREVIEW_SIZE} shape={shape} />
               <FontText color={textColor} size={Typography.sizes.caption} name="semibold" style={styles.textAlignCenter}>
                 {label}
               </FontText>
@@ -973,9 +946,7 @@ export default function ThemeDetailScreen({
           style={styles.shortcutOption}
           onPress={() => handleShapeSelection('round')}
         >
-          <View style={styles.shortcutOptionIcon}>
-            <IconCanvas appId={previewAppId} theme={theme} size={44} isCapture />
-          </View>
+          <SamplePlacementIcon size={44} />
           <View style={styles.flex1}>
             <FontText color={textColor} size={Typography.sizes.body} name="semibold">
               For folders and the bottom row
@@ -1306,7 +1277,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
   },
-  shapePreview: { width: SHAPE_PREVIEW_SIZE, height: SHAPE_PREVIEW_SIZE },
   shortcutOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1314,12 +1284,6 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: Colors.backgroundSecondary,
     borderRadius: 16,
-  },
-  shortcutOptionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    overflow: 'hidden',
   },
   shortcutOptionDescription: { marginTop: 2 },
   searchContainer: {
