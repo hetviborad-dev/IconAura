@@ -17,12 +17,11 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from '@sbaiahmed1/react-native-blur';
 import SamplePlacementIcon from '../components/SamplePlacementIcon';
-import { canRenderFur, getFurPalette, getOverlayLogoStyle, needsLayerImageLoad } from '../data/furIcons';
+import { canRenderTexturedIcon, getFurPalette, getOverlayLogoStyle, needsLayerImageLoad } from '../data/furIcons';
 import type { WidgetIconShape } from '../types/shortcut';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import SkeletonPlaceholder from 'react-native-skeleton-placeholder';
 import {
   Colors,
   Spacing,
@@ -33,7 +32,7 @@ import {
 import { RootStackParamList } from '../types/navigation';
 import { useSubscription } from '../context/SubscriptionContext';
 import type { AppId } from '../types/data';
-import { getAllApps } from '../data/apps';
+
 import { getEnabledIcons } from '../services/local/iconStorage';
 import { saveTheme, unsaveTheme, isThemeSaved } from '../services/local/themeStorage';
 import ShortcutIconCapture from '../components/ShortcutIconCapture';
@@ -56,7 +55,7 @@ import {
 import { fetchAllInstalledApps } from '../services/appDetection';
 import { getContrastColor } from '../utils/helpers';
 import AdBanner from '../components/AdBanner';
-import AppSelectionRow from '../components/AppSelectionRow';
+import AppSelectionRow, { SelectionCheckbox } from '../components/AppSelectionRow';
 import PickerAppIcon from '../components/PickerAppIcon';
 import PrimaryButton from '../components/PrimaryButton';
 import IconPlacementSheet from '../components/IconPlacementSheet';
@@ -69,7 +68,7 @@ import FontText from '../components/FontText';
 
 const { HomeShortcut } = NativeModules;
 
-const SUPPORTED_APPS = getAllApps();
+
 
 const SHAPE_PREVIEW_SIZE = 58;
 
@@ -120,11 +119,11 @@ export default function ThemeDetailScreen({
     };
   }, []);
   const [enabledIcons, setEnabledIcons] = useState<Set<AppId>>(new Set());
-  const { appStatus, loading } = useAppDetection();
+  const { apps: supportedApps, appStatus } = useAppDetection();
   const [isSaved, setIsSaved] = useState(false);
   const installedApps = useMemo(
-    () => SUPPORTED_APPS.filter(app => appStatus[app.id]?.installed),
-    [appStatus],
+    () => supportedApps.filter(app => appStatus[app.id]?.installed),
+    [appStatus, supportedApps],
   );
 
   useFocusEffect(
@@ -150,7 +149,7 @@ export default function ThemeDetailScreen({
       return () => {
         isMounted = false;
       };
-    }, [theme.id]),
+    }, [theme.id, supportedApps]),
   );
 
   
@@ -158,7 +157,7 @@ export default function ThemeDetailScreen({
   const [currentIcons, setCurrentIcons] = useState<Record<string, string>>({});
   const [isPickerVisible, setIsPickerVisible] = useState(false);
   const [proxyAppId, setProxyAppId] = useState<AppId | null>(null);
-  const [appMappings, setAppMappings] = useState<Record<AppId, AppId>>({});
+  const [targetPackages, setTargetPackages] = useState<Partial<Record<AppId, string>>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [allInstalledApps, setAllInstalledApps] = useState<any[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -295,7 +294,7 @@ export default function ThemeDetailScreen({
   
   useEffect(() => {
     const subscription = onShortcutPinned(event => {
-      const app = SUPPORTED_APPS.find(a => {
+      const app = supportedApps.find(a => {
         const primaryId = generateShortcutId(a.packageName, theme.id);
         if (
           event.shortcutId === primaryId ||
@@ -335,7 +334,7 @@ export default function ThemeDetailScreen({
       Object.values(confirmationTimers.current).forEach(clearTimeout);
       confirmationTimers.current = {};
     };
-  }, [theme.id]);
+  }, [theme.id, supportedApps]);
 
   const textColor = Colors.textPrimary;
   const secondaryTextColor = Colors.textSecondary;
@@ -361,7 +360,7 @@ export default function ThemeDetailScreen({
       navigation.navigate('Premium');
       return;
     }
-    if (!SUPPORTED_APPS.some(app => selectedApps.has(app.id))) {
+    if (!supportedApps.some(app => selectedApps.has(app.id))) {
       Alert.alert(
         'No apps selected',
         'Please select at least one app to apply the theme.',
@@ -487,7 +486,7 @@ export default function ThemeDetailScreen({
             ? current.iconAccess === 'rewarded' && unlockedIcons.has(placement.unlockKey)
             : current.iconAccess === 'subscription');
       };
-      const appsToApply = SUPPORTED_APPS.filter(app =>
+      const appsToApply = supportedApps.filter(app =>
         placement.type === 'single' ? app.id === placement.appId : selectedApps.has(app.id),
       );
       let requested = 0;
@@ -498,27 +497,24 @@ export default function ThemeDetailScreen({
 
         try {
           const defaultPackage = appStatus[app.id]?.packageName || app.packageName;
-          const mappedId = appMappings[app.id];
           const appPackageName = placement.type === 'single'
             ? placement.packageName
-            : selectedShape === 'round' && mappedId
-              ? SUPPORTED_APPS.find(candidate => candidate.id === mappedId)?.packageName || mappedId
-              : defaultPackage;
+            : targetPackages[app.id] || defaultPackage;
           const shortcutBaseId = placement.type === 'single'
             ? `rewarded_${encodeURIComponent(placement.unlockKey)}`
             : generateShortcutId(defaultPackage, theme.id);
           const iconPngBase64 = await captureIcon(app.id);
           if (!canApply()) break;
 
-          const usesFurTile = canRenderFur(app.id, theme);
+          const usesTexturedTile = canRenderTexturedIcon(app.id, theme);
           const usesFurLogo = getOverlayLogoStyle(app.id, theme) === 'fur';
-          const palette = usesFurTile || usesFurLogo ? getFurPalette(app.id, theme) : undefined;
+          const palette = usesTexturedTile || usesFurLogo ? getFurPalette(app.id, theme) : undefined;
           const config = {
             appPackageName,
             shortcutId: shortcutBaseId,
             label: withName ? app.name : '',
             iconColor: palette?.icon ?? (theme.icon.type === 'transparent' ? '#00000000' : theme.icon.value),
-            backgroundColor: usesFurTile && palette ? palette.background : theme.background.value,
+            backgroundColor: usesTexturedTile && palette ? palette.background : theme.background.value,
             iconPngBase64,
             themeId: theme.id,
             isPro: !isSingle && theme.isPremium,
@@ -594,35 +590,23 @@ export default function ThemeDetailScreen({
 
   const toggleSelection = useCallback(
     (appId: AppId) => {
-      const isInstalled = appStatus[appId]?.installed;
-      const mappedId = appMappings[appId];
-      const isMappedSelected = mappedId ? selectedApps.has(mappedId) : false;
-
-      if (!isInstalled && (!mappedId || !isMappedSelected)) {
-        showToast('You need to select the default app to check');
+      if (!appStatus[appId]?.installed && !targetPackages[appId]) {
+        showToast('Choose a default app before selecting this icon');
         return;
       }
 
       setSelectedApps(prev => {
         const next = new Set(prev);
-        if (next.has(appId)) {
-          next.delete(appId);
-        } else {
-          next.add(appId);
-          
-          const targetMappedId = appMappings[appId];
-          if (targetMappedId) {
-            next.add(targetMappedId);
-          }
-        }
+        if (next.has(appId)) next.delete(appId);
+        else next.add(appId);
         return next;
       });
     },
-    [appStatus, appMappings, selectedApps, showToast],
+    [appStatus, targetPackages, showToast],
   );
 
   const sortedApps = useMemo(() => {
-    return SUPPORTED_APPS.filter(app => enabledIcons.has(app.id)).sort(
+    return supportedApps.filter(app => enabledIcons.has(app.id)).sort(
       (a, b) => {
         const aInstalled = appStatus[a.id]?.installed;
         const bInstalled = appStatus[b.id]?.installed;
@@ -632,7 +616,25 @@ export default function ThemeDetailScreen({
         return a.name.localeCompare(b.name);
       },
     );
-  }, [appStatus, enabledIcons]);
+  }, [appStatus, enabledIcons, supportedApps]);
+
+  const selectableAppIds = useMemo(
+    () => sortedApps.filter(app => targetPackages[app.id] || (
+      appStatus[app.id]?.installed && (appStatus[app.id]?.packageName || app.packageName)
+    )).map(app => app.id),
+    [appStatus, sortedApps, targetPackages],
+  );
+
+  const allSelected = selectableAppIds.length > 0 &&
+    selectableAppIds.every(appId => selectedApps.has(appId));
+
+  const selectionChecked = allSelected || (selectedApps.size > 0 ? 'mixed' : false);
+  const selectionDisabled = selectableAppIds.length === 0 && selectedApps.size === 0;
+
+  const toggleSelectAll = () => {
+    hasInitializedSelection.current = true;
+    setSelectedApps(new Set(allSelected ? [] : selectableAppIds));
+  };
 
   const filteredInstalledApps = useMemo(() => {
     const sourceList = isPickerVisible ? allInstalledApps : installedApps;
@@ -663,7 +665,7 @@ export default function ThemeDetailScreen({
           <ShortcutIconCapture
             appId={capturingAppId}
             theme={theme}
-            shape={selectedShape === 'square' ? 'square' : selectedShape === 'round' ? 'round' : 'widget'}
+            shape={selectedShape ?? undefined}
             onCaptureReady={registerCapture}
           />
         </View>
@@ -732,9 +734,8 @@ export default function ThemeDetailScreen({
               {theme.wallpapers.map((asset, index) => {
                 const url = typeof asset === 'string' ? asset : asset.url;
                 const isUnlocked = unlockedWallpapers.has(getWallpaperUnlockKey(theme.id, url));
-                const badge = theme.isPremium
-                  ? isPremium ? null : 'PRO'
-                  : isPremium || isUnlocked ? 'Free' : 'Unlock';
+                const badge = subscriptionLoading || isPremium ? null
+                  : theme.isPremium ? 'PRO' : isUnlocked ? 'Free' : 'Unlock';
                 return (
                 <TouchableOpacity
                   key={index}
@@ -778,82 +779,63 @@ export default function ThemeDetailScreen({
             </TouchableOpacity>
           </View>
         </View>
+        {iconAccess === 'subscription' && (
+          <TouchableOpacity
+            accessibilityRole="checkbox"
+            accessibilityState={{
+              checked: selectionChecked,
+              disabled: selectionDisabled,
+            }}
+            disabled={selectionDisabled}
+            onPress={toggleSelectAll}
+            style={styles.selectionCheckbox}
+          >
+            <SelectionCheckbox checked={selectionChecked} disabled={selectionDisabled} isDarkMode={isDarkMode} />
+            <FontText color={textColor} size={Typography.sizes.caption} name="medium">
+              Select all
+            </FontText>
+          </TouchableOpacity>
+        )}
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
           <View>
-            {loading ? (
-              <View style={styles.mtMd}>
-                <SkeletonPlaceholder
-                  borderRadius={4}
-                  highlightColor={isDarkMode ? '#2A2A2A' : '#E1E1E1'}
-                  backgroundColor={isDarkMode ? '#1E1E1E' : '#F0F0F0'}
-                >
-                  {[...Array(6)].map((_, i) => (
-                    <View
-                      key={i}
-                      style={styles.skeletonRow}
-                    >
-                      <View
-                        style={styles.skeletonIcon}
-                      />
-                      <View
-                        style={styles.skeletonBar}
-                      />
-                      <View style={styles.skeletonDot} />
-                    </View>
-                  ))}
-                </SkeletonPlaceholder>
-              </View>
-            ) : (
-              sortedApps.map(app => {
-                const isInstalled = appStatus[app.id]?.installed;
-                const mappedId = appMappings[app.id];
-                const isMappedSelected = mappedId
-                  ? selectedApps.has(mappedId)
-                  : false;
-                const disabled = !isInstalled && (!mappedId || !isMappedSelected);
-                const targetPackage = mappedId || (isInstalled
-                  ? appStatus[app.id]?.packageName || app.packageName
-                  : undefined);
-                const unlockKey = targetPackage && getIconUnlockKey(theme.id, app.id, targetPackage);
-                const isUnlocked = !!unlockKey && unlockedIcons.has(unlockKey);
+            {sortedApps.map(app => {
+              const isInstalled = appStatus[app.id]?.installed;
+              const targetPackage = targetPackages[app.id] || (isInstalled
+                ? appStatus[app.id]?.packageName || app.packageName
+                : undefined);
+              const unlockKey = targetPackage && getIconUnlockKey(theme.id, app.id, targetPackage);
+              const isUnlocked = !!unlockKey && unlockedIcons.has(unlockKey);
 
-                return (
-                  <AppSelectionRow
-                    key={app.id}
-                    appId={app.id}
-                    theme={theme}
-                    isSelected={selectedApps.has(app.id)}
-                    onToggle={() => toggleSelection(app.id)}
-                    currentIconBase64={
-                      currentIcons[
-                        mappedId ||
-                          appStatus[app.id]?.packageName ||
-                          app.packageName
-                      ]
-                    }
-                    onPlusPress={iconAccess === 'locked' ? undefined : () => handleOpenPicker(app.id)}
-                    disabled={isPremium && disabled}
-                    isDarkMode={isDarkMode}
-                    showSelection={iconAccess === 'subscription'}
-                    individualAction={iconAccess === 'locked' ? {
-                      label: 'Get PRO',
-                      onPress: () => navigation.navigate('Premium'),
-                      disabled: false,
-                      loading: false,
-                    } : iconAccess === 'rewarded' ? {
-                      label: !targetPackage ? 'Choose app' : isUnlocked ? 'Apply' : 'Unlock',
-                      onPress: () => handleIndividualIcon(app.id, targetPackage),
-                      disabled: pendingUnlock !== null || isApplyingIcons,
-                      loading: (pendingUnlock !== null && pendingUnlock === unlockKey) ||
-                        (isApplyingIcons && placement?.type === 'single' && placement.unlockKey === unlockKey),
-                    } : undefined}
-                  />
-                );
-              })
-            )}
+              return (
+                <AppSelectionRow
+                  key={app.id}
+                  appId={app.id}
+                  theme={theme}
+                  isSelected={selectedApps.has(app.id)}
+                  onToggle={() => toggleSelection(app.id)}
+                  currentIconBase64={targetPackage ? currentIcons[targetPackage] : undefined}
+                  onPlusPress={iconAccess === 'locked' ? undefined : () => handleOpenPicker(app.id)}
+                  disabled={isPremium && !targetPackage}
+                  isDarkMode={isDarkMode}
+                  showSelection={iconAccess === 'subscription'}
+                  individualAction={iconAccess === 'locked' ? {
+                    label: 'Get PRO',
+                    onPress: () => navigation.navigate('Premium'),
+                    disabled: false,
+                    loading: false,
+                  } : iconAccess === 'rewarded' ? {
+                    label: !targetPackage ? 'Choose app' : isUnlocked ? 'Apply' : 'Unlock',
+                    onPress: () => handleIndividualIcon(app.id, targetPackage),
+                    disabled: pendingUnlock !== null || isApplyingIcons,
+                    loading: (pendingUnlock !== null && pendingUnlock === unlockKey) ||
+                      (isApplyingIcons && placement?.type === 'single' && placement.unlockKey === unlockKey),
+                  } : undefined}
+                />
+              );
+            })}
           </View>
         </ScrollView>
 
@@ -1039,18 +1021,10 @@ export default function ThemeDetailScreen({
                               }
                             }
 
-                            const selectedAppId = item.id;
-                            setAppMappings(prev => ({
+                            setTargetPackages(prev => ({
                               ...prev,
-                              [proxyAppId]: selectedAppId,
+                              [proxyAppId]: pkgName,
                             }));
-                            if (isPremium) {
-                              setSelectedApps(prev => {
-                                const next = new Set(prev);
-                                next.add(selectedAppId);
-                                return next;
-                              });
-                            }
                           }
                           setIsPickerVisible(false);
                         }}
@@ -1147,6 +1121,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: Spacing.md,
     marginBottom: Spacing.md,
+  },
+  selectionCheckbox: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    minHeight: 44,
+    marginLeft: Layout.screenPadding + Spacing.md,
   },
   selectionCount: {
     fontSize: Typography.sizes.caption,
@@ -1338,10 +1320,6 @@ const styles = StyleSheet.create({
   rowCenter: { flexDirection: 'row', alignItems: 'center' },
   ml4: { marginLeft: 4 },
   mtMd: { marginTop: Spacing.md },
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm },
-  skeletonIcon: { width: 40, height: 40, borderRadius: 8, marginRight: Spacing.sm },
-  skeletonBar: { width: '70%', height: 20, borderRadius: 4, marginRight: Spacing.sm },
-  skeletonDot: { width: 20, height: 20, borderRadius: 10 },
   lh14: { lineHeight: 14 },
   flex1: { flex: 1 },
   opacity6: { opacity: 0.6 },

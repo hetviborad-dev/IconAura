@@ -21,12 +21,13 @@ export async function checkInstalledApps(apps: AppToCheck[]): Promise<InstalledA
 }
 
 
-export async function fetchAllInstalledApps(): Promise<InstalledApp[]> {
+export async function fetchAllInstalledApps({ throwOnError = false } = {}): Promise<InstalledApp[]> {
   try {
     const result = await InstalledApps.getAllInstalledApps();
     return result;
   } catch (error) {
     console.error('Failed to fetch all installed apps:', error);
+    if (throwOnError) throw error;
     return [];
   }
 }
@@ -44,4 +45,8 @@ export async function isAppInstalled(
     console.error(`Failed to check if ${packageName} is installed:`, error);
     return false;
   }
+}
+
+export async function fetchInstalledAppIcon(packageName: string): Promise<string | null> {
+  return (await InstalledApps.getInstalledAppIcon?.(packageName)) ?? null;
 }

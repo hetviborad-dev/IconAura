@@ -111,6 +111,11 @@ await writeFile(catalogFile, '{\n' + entries.map(([id, item]) => `  ${JSON.strin
 const adminPublic = process.env.ICONAURA_ADMIN_PUBLIC || path.resolve(root, '../IconAuraAdmin/public');
 if (existsSync(adminPublic)) {
   await copyFile(catalogFile, path.join(adminPublic, 'fur-catalog.json'));
+  const manifest = getAllApps().map(({ id, name, packageName, packageAlternatives }) => ({
+    id, name, packageName, packageAlternatives: Object.values(packageAlternatives ?? {}),
+  }));
+  await writeFile(path.join(adminPublic, 'bundled-icons.json'),
+    '[\n' + manifest.map(app => '  ' + JSON.stringify(app)).join(',\n') + '\n]\n');
   await copyFile(path.join(root, 'src/data/furRenderer.js'), path.join(adminPublic, 'fur-renderer.js'));
 }
 console.log(`Built fur palettes and SVG masks for ${entries.length} apps.`);

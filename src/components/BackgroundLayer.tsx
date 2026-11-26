@@ -62,6 +62,7 @@ export default function BackgroundLayer({ layer, size, borderRadius, onLoad, onE
       source={{ uri: patternUrl }}
       style={[styles.canvas, sizeStyle]}
       resizeMode="cover"
+      fadeDuration={onLoad ? 0 : undefined}
       onLoad={onLoad}
       onError={onError}
     />

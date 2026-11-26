@@ -6,10 +6,13 @@ import {
 } from 'react-native';
 import { Colors, Radius, Spacing } from '../constants/design';
 import type { ThemeDefinition } from '../types/data';
+import { getOverlayLogoStyle } from '../data/furIcons';
 import IconCanvas from './IconCanvas';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useSubscription } from '../context/SubscriptionContext';
 import FontText from './FontText';
+
+const ICON_TILE_SIZE = 45;
 
 interface ThemeCardProps {
   theme: ThemeDefinition;
@@ -53,7 +56,11 @@ const ThemeCard = memo(({
           .slice(0, 4)
           .map((appId, index) => (
             <View key={`${appId}-${index}`} style={styles.iconTile}>
-              <IconCanvas appId={appId} theme={theme} size={55} />
+              <IconCanvas
+                appId={appId}
+                theme={theme}
+                size={getOverlayLogoStyle(appId, theme) === 'keyboard' ? ICON_TILE_SIZE : 55}
+              />
             </View>
           ))}
       </View>
@@ -108,8 +115,8 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   iconTile: {
-    width: 45,
-    height: 45,
+    width: ICON_TILE_SIZE,
+    height: ICON_TILE_SIZE,
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',

@@ -6,7 +6,7 @@ import ViewShot, { captureRef, type ViewShotRef } from 'react-native-view-shot';
 import type { AppId } from '../types/data';
 import type { ThemeDefinition } from '../types/data';
 import IconCanvas from './IconCanvas';
-import { canRenderFur, getFurIconBase64, needsLayerImageLoad } from '../data/furIcons';
+import { canRenderTexturedIcon, getTexturedIconBase64, needsLayerImageLoad } from '../data/furIcons';
 
 interface DynamicIconRendererProps {
   appId: AppId;
@@ -19,7 +19,7 @@ export default function DynamicIconRenderer({
   theme,
   onReady,
 }: DynamicIconRendererProps) {
-  const usesFur = Boolean(appId && canRenderFur(appId, theme));
+  const usesTexturedIcon = Boolean(appId && canRenderTexturedIcon(appId, theme));
   const waitForLayers = Boolean(appId && needsLayerImageLoad(appId, theme));
   const [loadedLayers, setLoadedLayers] = React.useState<{
     appId: typeof appId;
@@ -35,9 +35,9 @@ export default function DynamicIconRenderer({
     if (waitForLayers && !layersReady) return;
     onReady(() => {
       if (waitForLayers && layersReady?.error) return Promise.reject(layersReady.error);
-      if (usesFur) {
-        const image = getFurIconBase64(appId, theme, 'round', true);
-        return image ? Promise.resolve(image) : Promise.reject(new Error('Fur symbol unavailable'));
+      if (usesTexturedIcon) {
+        const image = getTexturedIconBase64(appId, theme, 'round', true);
+        return image ? Promise.resolve(image) : Promise.reject(new Error('Textured icon unavailable'));
       }
       if (!viewRef.current) return Promise.reject(new Error('Icon view not ready'));
       const viewHandle = findNodeHandle(viewRef.current);
@@ -49,9 +49,9 @@ export default function DynamicIconRenderer({
         height: 1024,
       });
     });
-  }, [appId, theme, onReady, usesFur, waitForLayers, layersReady]);
+  }, [appId, theme, onReady, usesTexturedIcon, waitForLayers, layersReady]);
 
-  if (usesFur) return null;
+  if (usesTexturedIcon) return null;
 
   return (
     <ViewShot ref={viewRef} style={styles.capture}>

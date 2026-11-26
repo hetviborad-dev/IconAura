@@ -3,9 +3,20 @@ import type { AppId } from '../types/data';
 import type { InstalledApp, AppToCheck } from '../types/native';
 import { checkInstalledApps } from '../services/appDetection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAvailableApps } from '../data/publishedIcons';
 import { getAllApps } from '../data/apps';
 
-const SUPPORTED_APPS = getAllApps();
+import { AppState } from 'react-native';
+import { refreshPublishedIcons, restorePublishedIcons } from '../services/publishedIconService';
+
+let catalogRefresh: Promise<void> | undefined;
+function syncCatalog() {
+  if (!catalogRefresh) {
+    catalogRefresh = restorePublishedIcons().catch(() => {}).then(refreshPublishedIcons)
+      .catch(() => {}).finally(() => { catalogRefresh = undefined; });
+  }
+  return catalogRefresh;
+}
 
 export interface AppInstallationStatus {
   appId: AppId;
@@ -21,6 +32,7 @@ interface AppDetectionContextType {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
+  apps: ReturnType<typeof getAllApps>;
 }
 
 const AppDetectionContext = createContext<AppDetectionContextType | undefined>(undefined);
@@ -28,7 +40,7 @@ const AppDetectionContext = createContext<AppDetectionContextType | undefined>(u
 function createStatus(installedApps: InstalledApp[], error: string | null = null) {
   const statusMap: Record<AppId, AppInstallationStatus> = {} as Record<AppId, AppInstallationStatus>;
 
-  SUPPORTED_APPS.forEach((app) => {
+  getAllApps().forEach((app) => {
     
     const found = installedApps.find(
       (item) => item.id === app.id && item.installed === true && item.launchable !== false
@@ -52,14 +64,18 @@ export const AppDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const [publishedApps, setPublishedApps] = useState(getAvailableApps);
+  const apps = React.useMemo(getAllApps, [publishedApps]);
+
+  const detect = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
+      setPublishedApps(getAvailableApps());
       const appsToCheck: AppToCheck[] = [];
 
-      SUPPORTED_APPS.forEach((app) => {
+      getAllApps().forEach((app) => {
         
         appsToCheck.push({
           id: app.id,
@@ -95,6 +111,18 @@ export const AppDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    await syncCatalog();
+    await detect();
+  }, [detect]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void refresh();
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
   useEffect(() => {
     (async () => {
       try {
@@ -104,12 +132,14 @@ export const AppDetectionProvider: React.FC<{ children: React.ReactNode }> = ({ 
           setLoading(false);
         }
       } catch {}
+      await restorePublishedIcons().catch(() => {});
+      await detect();
       await refresh();
     })();
-  }, [refresh]);
+  }, [detect, refresh]);
 
   return (
-    <AppDetectionContext.Provider value={{ appStatus, loading, error, refresh }}>
+    <AppDetectionContext.Provider value={{ apps, appStatus, loading, error, refresh }}>
       {children}
     </AppDetectionContext.Provider>
   );

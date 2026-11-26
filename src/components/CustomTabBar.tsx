@@ -26,6 +26,20 @@ function WallpaperTabIcon({ color }: { color: string }) {
   );
 }
 
+function RequestsTabIcon({ color }: { color: string }) {
+  return (
+    <Svg width={TAB_ICON_SIZE} height={TAB_ICON_SIZE} viewBox="0 0 24 24">
+      <Path
+        d="M7 3.34a10 10 0 1 1-3.66 3.66 M9 12h6 M12 9v6"
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
 export default function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
 
@@ -93,6 +107,8 @@ export default function CustomTabBar({ state, descriptors, navigation }: BottomT
             >
               {route.name === 'Wallpapers'
                 ? <WallpaperTabIcon color={color} />
+                : route.name === 'Requests'
+                ? <RequestsTabIcon color={color} />
                 : <Icon name={iconName} size={TAB_ICON_SIZE} color={color} />}
             </TouchableOpacity>
           );
@@ -119,7 +135,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(150, 150, 150, 0.2)',
     alignItems: 'center',
-    justifyContent: 'space-around',
+    width: '100%',
     elevation: 5,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
@@ -128,6 +144,7 @@ const styles = StyleSheet.create({
   },
   tabItem: {
     flex: 1,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

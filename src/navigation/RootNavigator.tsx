@@ -16,6 +16,7 @@ import SettingsScreen from '../screens/SettingsScreen';
 import PremiumScreen from '../screens/PremiumScreen';
 import IconManagementScreen from '../screens/IconManagementScreen';
 import WallpaperScreen from '../screens/WallpaperScreen';
+import IconRequestsScreen from '../screens/IconRequestsScreen';
 import CustomTabBar from '../components/CustomTabBar';
 
 const renderTabBar = (props: any) => <CustomTabBar {...props} />;
@@ -45,6 +46,11 @@ function MainTabs() {
         options={{
           tabBarLabel: 'Themes',
         }}
+      />
+      <Tab.Screen
+        name="Requests"
+        component={IconRequestsScreen}
+        options={{ tabBarLabel: 'Requests' }}
       />
       <Tab.Screen
         name="Wallpapers"

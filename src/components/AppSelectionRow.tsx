@@ -24,6 +24,24 @@ interface AppSelectionRowProps {
   };
 }
 
+export function SelectionCheckbox({ checked, disabled, isDarkMode }: {
+  checked: boolean | 'mixed';
+  disabled: boolean;
+  isDarkMode: boolean;
+}) {
+  const borderColor = isDarkMode ? Colors.dark.border : Colors.border;
+  return (
+    <View style={[styles.checkboxOuter, {
+      borderColor: checked ? Colors.primary : disabled ? borderColor : '#B9B0C9',
+      backgroundColor: checked ? Colors.primary : 'transparent',
+    }]}>
+      {checked && (
+        <Ionicons name={checked === 'mixed' ? 'remove' : 'checkmark'} size={16} color={Colors.textPrimary} />
+      )}
+    </View>
+  );
+}
+
 export default function AppSelectionRow({
   appId,
   theme,
@@ -37,10 +55,6 @@ export default function AppSelectionRow({
   individualAction,
 }: AppSelectionRowProps) {
   const borderColor = isDarkMode ? Colors.dark.border : Colors.border;
-  const checkboxOuterDynamic = {
-    borderColor: isSelected ? Colors.primary : (!disabled ? '#B9B0C9' : borderColor),
-    backgroundColor: isSelected ? Colors.primary : 'transparent',
-  };
   const plusDynamic = { borderColor };
   const showPlayIcon = individualAction?.label === 'Unlock';
   const app = getAllApps().find((a: any) => a.id === appId);
@@ -55,16 +69,7 @@ export default function AppSelectionRow({
             disabled && !isSelected && styles.disabledCheckbox
           ]}
         >
-          <View style={[
-            styles.checkboxOuter,
-            checkboxOuterDynamic
-          ]}>
-            {isSelected && (
-              <View style={styles.checkboxInner}>
-                <Ionicons name="checkmark" size={16} color={Colors.textPrimary} />
-              </View>
-            )}
-          </View>
+          <SelectionCheckbox checked={isSelected} disabled={disabled} isDarkMode={isDarkMode} />
         </TouchableOpacity>
       )}
 
@@ -157,12 +162,6 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 6,
     borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxInner: {
-    width: 16,
-    height: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },

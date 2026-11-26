@@ -49,6 +49,41 @@
     return coverage;
   }
 
+  function scaleIconMask(mask, percent) {
+    if (percent === 100 || !Number.isFinite(percent)) return mask;
+    const scale = Math.min(130, Math.max(60, percent)) / 100;
+    const source = decodeMask(mask);
+    const runs = [];
+    let previous = -1;
+    let count = 0;
+    const center = (maskSize - 1) / 2;
+    for (let y = 0; y < maskSize; y++) {
+      const sy = (y - center) / scale + center;
+      const iy = Math.floor(sy);
+      const fy = sy - iy;
+      for (let x = 0; x < maskSize; x++) {
+        const sx = (x - center) / scale + center;
+        const ix = Math.floor(sx);
+        const fx = sx - ix;
+        let level = 0;
+        if (ix >= 0 && ix < maskSize - 1 && iy >= 0 && iy < maskSize - 1) {
+          const i = iy * maskSize + ix;
+          const top = source[i] * (1 - fx) + source[i + 1] * fx;
+          const bottom = source[i + maskSize] * (1 - fx) + source[i + maskSize + 1] * fx;
+          level = Math.round((top * (1 - fy) + bottom * fy) / 17);
+        }
+        if (level !== previous || count === 16) {
+          if (count) runs.push((previous << 4) | (count - 1));
+          previous = level;
+          count = 0;
+        }
+        count++;
+      }
+    }
+    runs.push((previous << 4) | (count - 1));
+    return base64(runs);
+  }
+
   function color(hex) {
     const number = parseInt(hex.slice(1), 16);
     return [number >> 16, number >> 8 & 255, number & 255];
@@ -309,8 +344,33 @@
     return pixels;
   }
 
+  function publishedLogoPaths(mask) {
+    const alpha = decodeMask(mask);
+    const paths = Array(16).fill('');
+    for (let y = 0; y < maskSize; y++) {
+      for (let x = 0; x < maskSize;) {
+        const level = alpha[y * maskSize + x] / 17;
+        let end = x + 1;
+        while (end < maskSize && alpha[y * maskSize + end] / 17 === level) end++;
+        if (level) paths[level] += `M${x} ${y}h${end - x}v1H${x}z`;
+        x = end;
+      }
+    }
+    return paths;
+  }
+
   function renderLogo(entry, hex, size, style) {
     const coverage = logoCoverage(entry.mask, size, style === 'fur' ? 0.8 : 0.9);
+    if (style === 'plain') {
+      const pixels = new Uint8ClampedArray(size * size * 4);
+      const rgb = color(hex);
+      for (let i = 0; i < coverage.length; i++) {
+        const offset = i * 4;
+        pixels.set(rgb, offset);
+        pixels[offset + 3] = coverage[i];
+      }
+      return pixels;
+    }
     const outer = distanceTo(coverage, size, true);
     const scale = size / 384;
     const pixels = new Uint8ClampedArray(size * size * 4);
@@ -345,6 +405,239 @@
         pixels[offset + channel] = tone(rgb[channel], light);
       }
       pixels[offset + 3] = opacity * 255;
+    }
+    return pixels;
+  }
+
+  function clayLight(distance, bevel, dx, dy) {
+    // A quarter-round profile turns the flat face down into the sidewall.
+    const t = 1 - Math.max(0, Math.min(1, distance / bevel));
+    const face = Math.sqrt(1 - 0.86 * t * t);
+    const diffusion = Math.max(0, 0.86 * face + t * (dx * 0.17 + dy * 0.33));
+    return 0.60 + diffusion * 0.47;
+  }
+
+  function leatherLight(x, y, size, cells) {
+    const u = x / size * cells, v = y / size * (cells + 1);
+    // Uneven columns and gently meandering rows keep the rectangular belly scales organic.
+    const warpedY = v + 0.13 * Math.sin(u * 0.86 + v * 0.62)
+      + 0.11 * Math.sin(u * 1.58 - v * 0.41) + 0.17 * Math.sin(v * 1.26);
+    const warpedX = u + 0.22 * Math.sin(u * 1.24 + v * 0.53)
+      + 0.19 * Math.sin(v * 1.17) + 0.085 * Math.sin(v * 2.87 + u * 0.61);
+    const column = Math.floor(warpedX), row = Math.floor(warpedY);
+    const fx = warpedX - column - 0.5, fy = warpedY - row - 0.5;
+    const rounding = 0.095 + 0.026 * Math.sin(column * 1.74 + row * 2.17);
+    const inset = tileDistance(fx, fy, 0.483, rounding);
+    const footprint = Math.max(0.016, (cells + 1) / size * 0.42);
+    const face = Math.max(0, Math.min(1, (inset + footprint * 0.3) / footprint));
+    const pigment = 0.95 + 0.046 * Math.sin(column * 4.36 + row * 2.51);
+    const ridge = Math.exp(-(((inset - 0.030) / (0.028 + footprint * 0.36)) ** 2));
+    const facing = Math.max(0, 0.33 - fx * 0.87 - fy * 1.0);
+    const reflection = Math.exp(-(((fx + 0.16) / 0.39) ** 4 + ((fy + 0.19) / 0.24) ** 4));
+    return 0.49 + face * (pigment - 0.49 + ridge * facing * 0.37
+      + reflection * (0.025 + studioLight(x, y, size) * 0.37));
+  }
+
+  function studioLight(x, y, size) {
+    const u = x / size, v = y / size;
+    const panel = Math.exp(-(((u - 0.26) / 0.50) ** 4 + ((v - 0.105 - 0.10 * u) / 0.12) ** 2));
+    const fill = Math.exp(-(((u - 0.14) / 0.085) ** 2 + ((v - 0.39) / 0.42) ** 4));
+    return 0.82 * panel + 0.24 * fill;
+  }
+
+  function leatherBinding(distance, scale) {
+    const depth = distance / scale;
+    const groove = Math.exp(-(((depth - 13) / 2.1) ** 2));
+    const piping = Math.exp(-(((depth - 7) / 2.2) ** 2));
+    return piping * 0.23 - groove * 0.14;
+  }
+
+  function paperFacets(size, divisions, seed) {
+    const random = randomSequence();
+    for (let i = 0; i < seed; i++) random();
+    const stride = divisions + 4;
+    const height = Float32Array.from({ length: stride * stride }, () => random() - 0.5);
+    const folds = Float32Array.from({ length: stride * stride }, random);
+    return (x, y) => {
+      const u = x / size * divisions + 1;
+      const v = y / size * divisions + 1;
+      const warpedX = u + 0.26 * Math.sin(v * 1.75 + u * 0.6);
+      const warpedY = v + 0.22 * Math.sin(u * 1.51 - v * 0.63);
+      const column = Math.floor(warpedX), row = Math.floor(warpedY);
+      const fx = warpedX - column, fy = warpedY - row;
+      const i = row * stride + column;
+      const a = height[i], b = height[i + 1], c = height[i + stride], d = height[i + stride + 1];
+      const forward = folds[i] > 0.5;
+      const upper = forward ? fx >= fy : fx + fy <= 1;
+      const dx = upper ? b - a : d - c;
+      const dy = forward ? (upper ? d - b : c - a) : (upper ? c - a : d - b);
+      const crease = (upper ? folds[i + 1] : folds[i + stride]) - 0.5;
+      return 0.94 + dx * 0.32 + dy * 0.39 + crease * 0.14;
+    };
+  }
+
+  function renderPaperOverlay(size, layer) {
+    const icon = layer === 'icon';
+    const facets = paperFacets(size, 5, icon ? 41 : 12);
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const light = facets(x, y) - 1;
+        const offset = (y * size + x) * 4;
+        const shade = light > 0 ? 255 : 0;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = shade;
+        pixels[offset + 3] = Math.min(0.53, Math.abs(light) * 1.15) * 255;
+      }
+    }
+    return pixels;
+  }
+
+  function renderClay(entry, palette, size, shape = 'round', layers = { icon: true, background: true }, leather, part, origami) {
+    const coverage = part === 'background' ? null : logoCoverage(entry.mask, size, 0.88);
+    const inner = layers.icon && coverage ? distanceTo(coverage, size, false) : null;
+    const outer = layers.icon && coverage ? distanceTo(coverage, size, true) : null;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    const tile = color(palette.background), logo = color(palette.icon);
+    const scale = size / 384;
+    const fullBleed = shape === 'widget';
+    const half = size * (fullBleed ? 0.53 : 0.458);
+    const radius = fullBleed ? 0 : size * (origami?.background ? 0.10 : shape === 'square' ? 0.11 : 0.24);
+    const liftX = Math.max(1, Math.round(2 * scale));
+    const liftY = Math.max(1, Math.round(5 * scale));
+    const normalStep = Math.max(1, Math.round(3 * scale));
+    const stitchedTile = leather?.background && !fullBleed;
+    const tileFacets = origami?.background ? paperFacets(size, 5, 12) : null;
+    const logoFacets = origami?.icon ? paperFacets(size, 9, 41) : null;
+    const finishNoise = leather ? noiseField(randomSequence()) : null;
+    const signed = inner && outer ? inner.map((distance, i) => distance - outer[i]) : null;
+    const edge = (x, y) => tileDistance(x + 0.5 - size / 2, y + 0.5 - size / 2, half, radius);
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const roundedEdge = edge(x, y);
+        const corner = (half * 1.70 - Math.abs((x + 0.5) / size - 0.5) * size
+          - Math.abs((y + 0.5) / size - 0.5) * size) * Math.SQRT1_2;
+        const distance = tileFacets && !fullBleed ? Math.min(roundedEdge, corner) : roundedEdge;
+        const opacity = part === 'icon' ? 1 : Math.max(0, Math.min(1, distance + 0.5));
+        if (!opacity) continue;
+
+        const i = y * size + x;
+        const mark = coverage ? coverage[i] / 255 : 0;
+        const wash = 0.075 - (x * 0.055 + y * 0.14) / size;
+        let tileLight = layers.background
+          ? clayLight(distance, 35 * scale,
+            (edge(x + 1, y) - edge(x - 1, y)) / 2,
+            (edge(x, y + 1) - edge(x, y - 1)) / 2) + wash
+          : 1;
+        if (tileFacets) tileLight *= tileFacets(x, y);
+        const grain = finishNoise ? (finishNoise(x / scale, y / scale, 4.4) - 0.5) * 0.032 : 0;
+        if (leather?.background) {
+          const binding = stitchedTile ? leatherBinding(distance, scale) : 0;
+          const stitch = stitchedTile ? Math.exp(-(((distance / scale - 16.4) / 1.12) ** 2))
+            * Math.max(0, Math.sin((x + y) / (1.48 * scale))) : 0;
+          const panel = studioLight(x, y, size);
+          const scales = leatherLight(x, y, size, 8.0);
+          const border = stitchedTile ? Math.min(1, Math.max(0, (distance / scale - 9) / 7)) : 1;
+          tileLight = tileLight * (1 + (scales - 1) * border)
+            + panel * 0.15 + binding * (0.72 + panel * 0.52) + stitch * 0.21 + grain;
+        }
+        let logoLight = 1;
+        let side = 0;
+        if (signed && outer) {
+          const foot = Math.max(0, y - liftY) * size + Math.max(0, x - liftX);
+          const cast = Math.max(0, y - liftY * 2) * size + Math.max(0, x - liftX * 2);
+          const contact = 0.30 * Math.exp(-outer[foot] / (5.2 * scale));
+          const shadow = 0.20 * Math.exp(-outer[cast] / (11 * scale));
+          tileLight *= (1 - contact) * (1 - shadow);
+          side = (coverage[foot] / 255) * 0.52;
+          if (mark) {
+            const left = y * size + Math.max(0, x - normalStep);
+            const right = y * size + Math.min(size - 1, x + normalStep);
+            const above = Math.max(0, y - normalStep) * size + x;
+            const below = Math.min(size - 1, y + normalStep) * size + x;
+            const dx = (signed[right] - signed[left]) / (2 * normalStep);
+            const dy = (signed[below] - signed[above]) / (2 * normalStep);
+            logoLight = clayLight(Math.max(0, signed[i] - 0.5), 14 * scale, dx, dy) + wash;
+            if (logoFacets) logoLight *= logoFacets(x, y);
+            if (leather?.icon) {
+              const depth = signed[i] / scale;
+              const binding = Math.exp(-(((depth - 2.5) / 1.5) ** 2));
+              const stitch = Math.exp(-(((depth - 5.2) / 1.3) ** 2))
+                * Math.max(0, Math.sin((x + y) / (1.34 * scale)));
+              const face = Math.min(1, Math.max(0, (depth - 6) / 5));
+              const scales = leatherLight(x + size * 0.19, y, size, 9.4);
+              logoLight = logoLight * (1 + (scales - 1) * face)
+                + binding * (0.13 + Math.max(0, dx + dy) * 0.16)
+                + stitch * 0.19 + studioLight(x, y, size) * 0.13 + grain;
+            }
+          }
+        }
+        const offset = i * 4;
+        if (part === 'icon') {
+          const alpha = mark + side * (1 - mark);
+          if (!alpha) continue;
+          for (let channel = 0; channel < 3; channel++) {
+            pixels[offset + channel] = (tone(logo[channel], logoLight) * mark
+              + tone(logo[channel], 0.71) * side * (1 - mark)) / alpha;
+          }
+          pixels[offset + 3] = alpha * 255;
+          continue;
+        }
+        for (let channel = 0; channel < 3; channel++) {
+          const base = tone(tile[channel], tileLight) * (1 - side) + tone(logo[channel], 0.71) * side;
+          pixels[offset + channel] = base * (1 - mark) + tone(logo[channel], logoLight) * mark;
+        }
+        pixels[offset + 3] = opacity * 255;
+      }
+    }
+    return pixels;
+  }
+
+  function keycapDistance(x, y, half, radius, shape) {
+    if (shape === 'circle') return half - Math.hypot(x, y);
+    if (shape === 'roundedDiamond') {
+      const diagonal = Math.SQRT1_2;
+      return tileDistance((x + y) * diagonal, (y - x) * diagonal, half * 0.80, radius * 1.19);
+    }
+    return tileDistance(x, y, half, radius);
+  }
+
+  function renderKeyboard(entry, size, shape = 'square', palette) {
+    const legend = logoCoverage(entry.mask, size, shape === 'square' ? 0.72 : 0.65);
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    const keyColor = validColor(palette?.background) ? color(palette.background) : null;
+    const ink = validColor(palette?.icon) ? color(palette.icon) : [25, 24, 21];
+    const shadowColor = [23, 21, 19];
+    const ivoryOffsets = [0, 1, 4];
+    const baseEdge = (x, y) => keycapDistance(x, y - 0.014, 0.445, 0.105, shape);
+    for (let row = 0; row < size; row++) {
+      for (let column = 0; column < size; column++) {
+        const x = (column + 0.5) / size - 0.5;
+        const y = (row + 0.5) / size - 0.5;
+        const body = baseEdge(x, y);
+        const cap = Math.max(0, Math.min(1, 0.5 + body * size));
+        const cast = Math.min(0, baseEdge(x + 0.015, y - 0.030));
+        const shadow = 0.26 * Math.exp(-((cast / 0.051) ** 2)) * (1 - cap);
+        const alpha = cap + shadow;
+        if (alpha < 1 / 255) continue;
+
+        const face = keycapDistance(x + 0.012, y + 0.030, 0.357, 0.077, shape);
+        const top = Math.max(0, Math.min(1, 0.5 + face * size));
+        const highlight = Math.exp(-((Math.max(0, face) / 0.019) ** 2));
+        const wallFacing = (baseEdge(x + 0.003, y + 0.006) - baseEdge(x - 0.003, y - 0.006)) / 0.013;
+        const wall = Math.min(238, 164 + wallFacing * 43 - y * 28);
+        const surface = 237 - x * 9 - y * 11 + highlight * 14;
+        const legendRow = Math.min(size - 1, row + Math.round(size * 0.030));
+        const mark = (legend[legendRow * size + column] / 255) * top;
+        const light = wall * (1 - top) + surface * top;
+        const offset = (row * size + column) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          const plastic = keyColor ? tone(keyColor[channel], light / 237) : light - ivoryOffsets[channel];
+          const faceColor = plastic * (1 - mark) + ink[channel] * mark;
+          pixels[offset + channel] = (faceColor * cap + shadowColor[channel] * shadow) / alpha;
+        }
+        pixels[offset + 3] = alpha * 255;
+      }
     }
     return pixels;
   }
@@ -402,5 +695,5 @@
     return base64(png);
   }
 
-  return { getPalette, validColor, render, renderLogo, pngBase64 };
+  return { getPalette, validColor, render, renderLogo, renderClay, renderKeyboard, renderPaperOverlay, pngBase64, scaleIconMask, publishedLogoPaths };
 });

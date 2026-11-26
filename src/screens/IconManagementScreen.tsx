@@ -136,7 +136,7 @@ interface IconManagementScreenProps {
 export default function IconManagementScreen({
   navigation,
 }: IconManagementScreenProps) {
-  const { appStatus } = useAppDetection();
+  const { apps, appStatus } = useAppDetection();
   const [enabledIcons, setEnabledIcons] = useState<Set<AppId>>(new Set());
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -156,7 +156,7 @@ export default function IconManagementScreen({
       }
     }
     loadIcons();
-  }, []);
+  }, [apps]);
 
   const handleToggle = async (appId: AppId) => {
     const newValue = !enabledIcons.has(appId);
@@ -170,10 +170,10 @@ export default function IconManagementScreen({
   };
 
   const filteredApps = useMemo(() => {
-    return getAllApps().filter(app =>
+    return apps.filter(app =>
       app.name.toLowerCase().includes(searchQuery.toLowerCase()),
     );
-  }, [searchQuery]);
+  }, [apps, searchQuery]);
 
   if (loading) {
     return (

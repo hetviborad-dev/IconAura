@@ -1,6 +1,11 @@
 package com.hetvi.iconaura
 
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.Base64
+import android.util.LruCache
+import java.io.ByteArrayOutputStream
 import android.os.Build
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -16,6 +21,8 @@ class InstalledAppsModule(reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
   private val packageManager: PackageManager = reactContext.packageManager
+
+  private val iconCache = LruCache<String, String>(96)
 
   override fun getName(): String = "InstalledApps"
 
@@ -79,6 +86,57 @@ class InstalledAppsModule(reactContext: ReactApplicationContext) :
       promise.resolve(result)
     } catch (e: Exception) {
       promise.reject("ERROR", "Failed to get all installed apps: ${e.message}")
+    }
+  }
+
+  @ReactMethod
+  fun getInstalledAppIcon(packageName: String, promise: Promise) {
+    try {
+      val launchIntent = getLaunchIntentForApp(packageName)
+      if (launchIntent == null) {
+        promise.resolve(null)
+        return
+      }
+      val updatedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).lastUpdateTime
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+      }
+      val key = "$packageName:$updatedAt"
+      val cached = iconCache.get(key)
+      if (cached != null) {
+        promise.resolve(cached)
+        return
+      }
+
+      val icon = packageManager.resolveActivity(launchIntent, 0)?.loadIcon(packageManager)
+        ?: packageManager.getApplicationIcon(packageName)
+      val size = 96
+      val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+      try {
+        val width = icon.intrinsicWidth.takeIf { it > 0 } ?: size
+        val height = icon.intrinsicHeight.takeIf { it > 0 } ?: size
+        val scale = size.toFloat() / maxOf(width, height)
+        val w = (width * scale).toInt().coerceAtLeast(1)
+        val h = (height * scale).toInt().coerceAtLeast(1)
+        val left = (size - w) / 2
+        val top = (size - h) / 2
+        icon.setBounds(left, top, left + w, top + h)
+        icon.draw(Canvas(bitmap))
+        val output = ByteArrayOutputStream()
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+          promise.resolve(null)
+          return
+        }
+        val uri = "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        iconCache.put(key, uri)
+        promise.resolve(uri)
+      } finally {
+        bitmap.recycle()
+      }
+    } catch (_: Exception) {
+      promise.resolve(null)
     }
   }
 

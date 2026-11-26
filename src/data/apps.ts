@@ -1,5 +1,6 @@
 
 
+import { getAvailableApps } from './publishedIcons';
 import { AppDefinition, AppId } from '../types/data';
 
 
@@ -56,7 +57,7 @@ export const APPS: Record<AppId, AppDefinition> = {
   messenger: { id: 'messenger', name: 'Messenger', packageName: 'com.facebook.orca', description: 'Message and call friends', icon: { fallbackColor: '#0866FF' } },
   calculator: { id: 'calculator', name: 'Calculator', packageName: 'com.android.calculator2', packageAlternatives: { samsung: 'com.samsung.android.calculator', xiaomi: 'com.miui.calculator', huawei: 'com.huawei.calculator', honor: 'com.hihonor.calculator', oppo: 'com.coloros.calculator', realme: 'com.realme.calculator', vivo: 'com.vivo.calculator', iqoo: 'com.iqoo.calculator', oneplus: 'com.oneplus.calculator', google: 'com.google.android.calculator', motorola: 'com.motorola.calculator', asus: 'com.asus.calculator' }, description: 'Perform calculations', icon: { fallbackColor: '#4285F4' } },
   camera: { id: 'camera', name: 'Camera', packageName: 'com.android.camera', packageAlternatives: { samsung: 'com.sec.android.app.camera', xiaomi: 'com.android.camera', redmi: 'com.android.camera', poco: 'com.android.camera', huawei: 'com.huawei.camera', honor: 'com.hihonor.camera', oppo: 'com.coloros.camera', realme: 'com.realme.camera', vivo: 'com.vivo.camera', iqoo: 'com.iqoo.camera', oneplus: 'com.oneplus.camera', google: 'com.google.android.GoogleCamera', motorola: 'com.motorola.camera2', nokia: 'com.hmdglobal.app.camera', sony: 'com.sonymobile.android.camera', lg: 'com.lge.camera', asus: 'com.asus.camera', nothing: 'com.nothing.camera', htc: 'com.htc.camera' }, description: 'Capture photos and videos', icon: { fallbackColor: '#4285F4' } },
-  settings: { id: 'settings', name: 'Settings', packageName: 'com.android.settings', packageAlternatives: { samsung: 'com.android.settings', xiaomi: 'com.android.settings', huawei: 'com.android.settings', oppo: 'com.android.settings', vivo: 'com.android.settings', oneplus: 'com.android.settings', google: 'com.android.settings', motorola: 'com.android.settings', nokia: 'com.android.settings', sony: 'com.android.settings', lg: 'com.android.settings', asus: 'com.android.settings', htc: 'com.android.settings' }, description: 'Manage device settings', icon: { fallbackColor: '#757575' } },
+  settings: { id: 'settings', name: 'Settings', packageName: 'com.android.settings', packageAlternatives: { samsung: 'com.android.settings', xiaomi: 'com.android.settings', huawei: 'com.android.settings', oppo: 'com.android.settings', vivo: 'com.android.settings', oneplus: 'com.android.settings', google: 'com.android.settings', motorola: 'com.android.settings', nokia: 'com.android.settings', sony: 'com.android.settings', lg: 'com.android.settings', asus: 'com.android.settings', htc: 'com.samsung.accessibility' }, description: 'Manage device settings', icon: { fallbackColor: '#757575' } },
   phone: { id: 'phone', name: 'Phone', packageName: 'com.android.phone', packageAlternatives: { samsung: 'com.samsung.android.dialer', samsungSec: 'com.sec.phone', xiaomi: 'com.android.contacts', redmi: 'com.android.contacts', poco: 'com.android.contacts', huawei: 'com.huawei.contacts', honor: 'com.hihonor.contacts', oppo: 'com.coloros.contacts', realme: 'com.realme.contacts', vivo: 'com.vivo.contacts', iqoo: 'com.iqoo.contacts', oneplus: 'com.oneplus.contacts', google: 'com.google.android.dialer', motorola: 'com.motorola.contacts', nokia: 'com.hmdglobal.contacts', sony: 'com.sonymobile.android.contacts', lg: 'com.lge.contacts', asus: 'com.asus.contacts', nothing: 'com.nothing.dialer', htc: 'com.htc.contacts' }, description: 'Make and receive calls', icon: { fallbackColor: '#4CAF50' } },
   calendar: { id: 'calendar', name: 'Calendar', packageName: 'com.android.calendar', packageAlternatives: { samsung: 'com.samsung.android.calendar', xiaomi: 'com.miui.calendar', redmi: 'com.miui.calendar', poco: 'com.miui.calendar', huawei: 'com.huawei.calendar', honor: 'com.hihonor.calendar', oppo: 'com.coloros.calendar', realme: 'com.realme.calendar', vivo: 'com.vivo.calendar', iqoo: 'com.iqoo.calendar', oneplus: 'com.oneplus.calendar', google: 'com.google.android.calendar', motorola: 'com.motorola.calendar', nokia: 'com.hmdglobal.app.calendar', sony: 'com.sonymobile.android.calendar', lg: 'com.lge.calendar', asus: 'com.asus.calendar', nothing: 'com.nothing.calendar', htc: 'com.htc.calendar' }, description: 'Manage your events', icon: { fallbackColor: '#4285F4' } },
   clock: { id: 'clock', name: 'Clock', packageName: 'com.android.clock', packageAlternatives: { samsung: 'com.sec.android.app.clockpackage', xiaomi: 'com.android.deskclock', redmi: 'com.android.deskclock', poco: 'com.android.deskclock', huawei: 'com.huawei.deskclock', honor: 'com.hihonor.deskclock', oppo: 'com.coloros.alarmclock', realme: 'com.realme.alarmclock', vivo: 'com.vivo.alarmclock', iqoo: 'com.iqoo.alarmclock', oneplus: 'com.oneplus.deskclock', google: 'com.google.android.deskclock', motorola: 'com.motorola.deskclock', nokia: 'com.hmdglobal.app.clock', sony: 'com.sonymobile.android.deskclock', lg: 'com.lge.deskclock', asus: 'com.asus.deskclock', nothing: 'com.nothing.clock', htc: 'com.htc.deskclock' }, description: 'Alarms, timer and stopwatch', icon: { fallbackColor: '#4285F4' } },
@@ -414,14 +415,14 @@ export const APPS: Record<AppId, AppDefinition> = {
 
 
 export function getApp(appId: AppId): AppDefinition {
-  const app = APPS[appId];
+  const app = getAllApps().find(item => item.id === appId);
   if (!app) throw new Error(`App not found: ${appId}`);
   return app;
 }
 
 
 export function getAllApps(): AppDefinition[] {
-  return Object.values(APPS);
+  return getAvailableApps() ?? Object.values(APPS);
 }
 
 
