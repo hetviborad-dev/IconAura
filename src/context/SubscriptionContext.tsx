@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { Alert, AppState, AppStateStatus } from 'react-native';
-import Purchases, { CustomerInfo } from 'react-native-purchases';
+import Purchases, { CustomerInfo, type PurchasesOffering } from 'react-native-purchases';
 import { SubscriptionConfig } from '../constants/subscriptions';
 import { syncProAssets } from '../services/proAssetService';
 
@@ -9,7 +9,7 @@ export interface SubscriptionState {
   loading: boolean;
   planType: 'none' | 'monthly' | 'yearly' | 'lifetime';
   expirationDate: string | null;
-  currentOffering: any;
+  currentOffering: PurchasesOffering | null;
   offeringLoading: boolean;
 }
 
@@ -94,26 +94,27 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const checkSubscription = useCallback(async () => {
-    try {
-      const [customerInfo, offerings] = await Promise.all([
-        Purchases.getCustomerInfo(),
-        Purchases.getOfferings().catch((err: any) => {
-          console.error('RevenueCat Offerings Error:', err);
-          return null;
+    await Promise.all([
+      Purchases.getCustomerInfo()
+        .then(updateStateFromCustomerInfo)
+        .catch(error => {
+          console.error('RevenueCat Customer Info Error:', error);
+          setState(prev => ({ ...prev, loading: false }));
         }),
-      ]);
-
-      if (offerings?.current) {
-        setState(prev => ({ ...prev, currentOffering: offerings.current, offeringLoading: false }));
-      } else {
-        setState(prev => ({ ...prev, offeringLoading: false }));
-      }
-
-      updateStateFromCustomerInfo(customerInfo);
-    } catch (e) {
-      console.error('RevenueCat Error:', e);
-      setState(prev => ({ ...prev, loading: false, offeringLoading: false }));
-    }
+      Purchases.getOfferings()
+        .then(offerings => {
+          const offering = offerings.current;
+          setState(prev => ({
+            ...prev,
+            currentOffering: offering?.availablePackages.length ? offering : null,
+            offeringLoading: false,
+          }));
+        })
+        .catch(error => {
+          console.error('RevenueCat Offerings Error:', error);
+          setState(prev => ({ ...prev, currentOffering: null, offeringLoading: false }));
+        }),
+    ]);
   }, [updateStateFromCustomerInfo]);
 
   useEffect(() => {

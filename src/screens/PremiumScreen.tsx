@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -48,7 +48,19 @@ export default function PremiumScreen({
     updateSubscriptionState,
     currentOffering,
     offeringLoading,
+    refreshSubscription,
   } = useSubscription();
+
+  const [retryingPlans, setRetryingPlans] = useState(false);
+
+  const handleRetryPlans = async () => {
+    setRetryingPlans(true);
+    try {
+      await refreshSubscription();
+    } finally {
+      setRetryingPlans(false);
+    }
+  };
 
   const handleClose = () => {
     if (navigation.canGoBack()) {
@@ -191,19 +203,31 @@ export default function PremiumScreen({
             </TouchableOpacity>
           </View>
         </ScrollView>
-      ) : offeringLoading ? (
+      ) : offeringLoading || retryingPlans ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={Colors.primary} />
           <FontText color="textSecondary" size={bodySmall} name="semibold" allowFontScaling>
             Preparing premium plans…
           </FontText>
         </View>
-      ) : (
+      ) : currentOffering?.availablePackages.length ? (
         <RevenueCatUI.Paywall
-          options={currentOffering ? { offering: currentOffering } : undefined}
+          options={{ offering: currentOffering }}
           onPurchaseCompleted={({ customerInfo }) => updateSubscriptionState(customerInfo)}
           onRestoreCompleted={({ customerInfo }) => updateSubscriptionState(customerInfo)}
         />
+      ) : (
+        <View style={styles.loadingContainer}>
+          <FontText color="textPrimary" size={h4} name="bold" style={styles.unavailableText}>
+            Premium plans are unavailable right now
+          </FontText>
+          <TouchableOpacity accessibilityRole="button" style={styles.restoreButton} onPress={handleRetryPlans}>
+            <FontText color={Colors.primary} size={body} name="bold">Try again</FontText>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" style={styles.restoreButton} onPress={handleRestore}>
+            <FontText color="textSecondary" size={bodySmall} name="semibold">Restore purchases</FontText>
+          </TouchableOpacity>
+        </View>
       )}
     </SafeAreaView>
   );
@@ -230,7 +254,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md },
+  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md, paddingHorizontal: Layout.screenPadding },
+  unavailableText: { textAlign: 'center' },
   scrollView: { flex: 1 },
   scrollContent: {
     alignSelf: 'center',

@@ -15,7 +15,6 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurView } from '@sbaiahmed1/react-native-blur';
 import SamplePlacementIcon from '../components/SamplePlacementIcon';
 import { canRenderTexturedIcon, getFurPalette, getOverlayLogoStyle, needsLayerImageLoad } from '../data/furIcons';
 import type { WidgetIconShape } from '../types/shortcut';
@@ -167,6 +166,11 @@ export default function ThemeDetailScreen({
   const [selectedShape, setSelectedShape] = useState<IconShape>();
   const [isNamePickerVisible, setIsNamePickerVisible] = useState(false);
   const [isApplyingIcons, setIsApplyingIcons] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    total: number;
+    processed: number;
+    requested: number;
+  } | null>(null);
   const hasInitializedSelection = React.useRef(false);
 
   const [capturingAppId, setCapturingAppId] = useState<AppId | undefined>(undefined);
@@ -489,7 +493,11 @@ export default function ThemeDetailScreen({
       const appsToApply = supportedApps.filter(app =>
         placement.type === 'single' ? app.id === placement.appId : selectedApps.has(app.id),
       );
+      const total = appsToApply.length;
+      const showBatchProgress = !isSingle && total > 1;
+      let processed = 0;
       let requested = 0;
+      if (showBatchProgress) setBatchProgress({ total, processed, requested });
       let placementError: string | undefined;
 
       for (const app of appsToApply) {
@@ -551,12 +559,21 @@ export default function ThemeDetailScreen({
         } finally {
           setCapturingAppId(undefined);
         }
+
+        processed++;
+        if (showBatchProgress && mounted.current) {
+          setBatchProgress({ total, processed, requested });
+        }
       }
 
       if (!mounted.current || !navigation.isFocused() || access.current.themeId !== placement.themeId) return;
       if (requested > 0) {
         const shapeLabel = WIDGET_SHAPES.find(option => option.shape === selectedShape)?.label.toLowerCase() ?? 'round';
-        showToast(isSingle ? 'Confirm placement on your home screen' : `Theme applied as ${shapeLabel} ${withName ? 'with' : 'without'} names!`);
+        if (showBatchProgress) {
+          showToast(`${requested} of ${total} icon requests sent. Confirm placement on your home screen.`);
+        } else {
+          showToast(isSingle ? 'Confirm placement on your home screen' : `Theme applied as ${shapeLabel} ${withName ? 'with' : 'without'} names!`);
+        }
       } else if (canApply()) {
         Alert.alert('Could not add icons', placementError || 'Please try again.');
       } else if (
@@ -566,6 +583,7 @@ export default function ThemeDetailScreen({
         navigation.navigate('Premium');
       }
     } finally {
+      setBatchProgress(null);
       setIsApplyingIcons(false);
       cancelPlacement();
     }
@@ -651,7 +669,6 @@ export default function ThemeDetailScreen({
   };
 
   const containerDynamic = { backgroundColor: isDarkMode ? '#121212' : Colors.background };
-  const headerImage = (theme.background?.type === 'pattern' ? theme.background.value : undefined) || theme.previewUrl;
 
   return (
     <SafeAreaView
@@ -671,24 +688,15 @@ export default function ThemeDetailScreen({
         </View>
 
         <View style={[styles.fixedHeader, { position: 'relative', overflow: 'hidden', minHeight: insets.top, backgroundColor: theme.icon.value || 'transparent' }]}>
-          {headerImage && (
-            <Image
-              source={{ uri: 'https://res.cloudinary.com/q1mpw8j0/image/upload/v1795249878/59d85fdf5cd9aea7802a4b926ed2dd2b.jpg' }}
-              style={[StyleSheet.absoluteFill]}
-              resizeMode="cover"
-            />
-          )}
+          <Image
+            source={require('../assets/images/theme-detail-header.jpg')}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            blurRadius={14}
+            fadeDuration={0}
+            accessible={false}
+          />
           <View style={[styles.header, { overflow: 'hidden', paddingTop: insets.top + Spacing.sm, paddingBottom: Spacing.sm, backgroundColor: 'transparent' }]}>
-            {/* {theme.previewUrl && ( */}
-              <BlurView
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-                blurType={isDarkMode ? 'dark' : 'light'}
-                blurAmount={14}
-                blurRounds={8}
-                overlayColor={'transparent'}
-              />
-            {/* )} */}
             <TouchableOpacity
               onPress={() => navigation.goBack()}
               style={styles.backButton}
@@ -838,6 +846,35 @@ export default function ThemeDetailScreen({
             })}
           </View>
         </ScrollView>
+
+        {batchProgress && (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Adding icons"
+            accessibilityValue={{
+              min: 0,
+              max: batchProgress.total,
+              now: batchProgress.processed,
+              text: `${batchProgress.requested} sent, ${batchProgress.total - batchProgress.processed} remaining`,
+            }}
+            style={styles.batchProgress}
+          >
+            <View style={styles.batchProgressLabels}>
+              <FontText color={textColor} size={Typography.sizes.caption} name="semibold">
+                {batchProgress.requested} of {batchProgress.total} sent
+              </FontText>
+              <FontText color={secondaryTextColor} size={Typography.sizes.caption}>
+                {batchProgress.total - batchProgress.processed} remaining
+              </FontText>
+            </View>
+            <View style={styles.batchProgressTrack}>
+              <View style={[styles.batchProgressFill, {
+                width: `${100 * batchProgress.processed / batchProgress.total}%`,
+              }]} />
+            </View>
+          </View>
+        )}
 
         <View style={styles.footer}>
           {!subscriptionLoading && isPremium && (
@@ -1141,6 +1178,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xs,
     paddingVertical: 4,
     borderRadius: Radius.sm,
+  },
+  batchProgress: {
+    paddingTop: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  batchProgressLabels: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  batchProgressTrack: {
+    height: 6,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(150, 150, 150, 0.25)',
+    overflow: 'hidden',
+  },
+  batchProgressFill: {
+    height: '100%',
+    borderRadius: Radius.full,
+    backgroundColor: Colors.primary,
   },
   footer: {
     padding: Spacing.lg,
